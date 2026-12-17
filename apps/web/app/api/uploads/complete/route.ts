@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireCloudUser } from "@/lib/auth";
+import { recordAutoModerationAlert, scanContentRisk } from "@/lib/moderation";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,8 @@ export async function POST(req: Request) {
       thumbnail_path: string | null;
       taken_at: string | null;
       exif_meta: Record<string, unknown> | null;
+      client_risk_score: number;
+      is_sensitive_flagged: boolean;
       status: string;
     }>();
 
@@ -144,6 +147,14 @@ export async function POST(req: Request) {
     );
   }
 
+  const riskCheck = scanContentRisk({
+    filename: session.filename,
+    mimeType: session.mime_type,
+    clientRiskScore: Number(session.client_risk_score || 0),
+    context: "upload",
+  });
+  const isSensitive = Boolean(session.is_sensitive_flagged || riskCheck.autoSensitive);
+
   let finalFileId = session.target_file_id;
   let sizeDelta = Number(session.total_size);
 
@@ -188,6 +199,7 @@ export async function POST(req: Request) {
             size_bytes: session.total_size,
             mime_type: session.mime_type,
             thumbnail_path: session.thumbnail_path,
+            is_sensitive: isSensitive,
             updated_at: new Date().toISOString(),
           })
           .eq("id", finalFileId);
@@ -207,6 +219,7 @@ export async function POST(req: Request) {
         media_kind: session.media_kind,
         size_bytes: session.total_size,
         thumbnail_path: session.thumbnail_path,
+        is_sensitive: isSensitive,
         taken_at: session.taken_at,
         exif_meta: session.exif_meta,
       })
@@ -254,6 +267,21 @@ export async function POST(req: Request) {
     .from("cloud_upload_sessions")
     .update({ status: "completed" })
     .eq("id", session.id);
+
+  if (isSensitive || riskCheck.flagged) {
+    void recordAutoModerationAlert({
+      targetType: "upload_file",
+      targetId: finalFileId,
+      reportedUserId: auth.user.id,
+      reportedUserEmail: auth.user.email,
+      category: riskCheck.flagged ? riskCheck.category : "nsfw",
+      reasons:
+        riskCheck.reasons.length > 0
+          ? riskCheck.reasons
+          : ["Deteksi AI Moderation / pratinjau gambar berisiko"],
+      fileName: session.filename,
+    });
+  }
 
   const { data: file } = await supabase
     .from("cloud_files")

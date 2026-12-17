@@ -114,6 +114,7 @@ export default function AppShell({
     identity,
     user,
     pendingTransfers,
+    adminPendingAlerts,
     refresh,
   } = useCloudSession();
   const resetSession = useCloudSessionStore((s) => s.resetSession);
@@ -252,13 +253,19 @@ export default function AppShell({
     { href: "/drive", label: "Drive", icon: FiHardDrive, badge: 0 },
   ];
 
-  // Mobile side drawer holds ONLY secondary destinations & settings (no duplicate bottom items)
+  // Mobile side drawer holds ONLY secondary destinations & settings ("Terbaru" is rendered above Upload file)
   const mobileDrawerItems = [
-    { href: "/recent", label: "Terbaru", icon: FiClock },
-    { href: "/photos", label: "Foto", icon: FiImage },
-    { href: "/trash", label: "Sampah", icon: FiTrash2 },
+    { href: "/photos", label: "Foto", icon: FiImage, badge: 0 },
+    { href: "/trash", label: "Sampah", icon: FiTrash2, badge: 0 },
     ...(user.role === "admin"
-      ? [{ href: "/admin", label: "Admin & Undangan", icon: FiShield }]
+      ? [
+          {
+            href: "/admin",
+            label: "Admin & Undangan",
+            icon: FiShield,
+            badge: adminPendingAlerts,
+          },
+        ]
       : []),
   ];
 
@@ -277,7 +284,14 @@ export default function AppShell({
     { href: "/photos", label: "Foto", icon: FiImage, badge: 0 },
     { href: "/trash", label: "Sampah", icon: FiTrash2, badge: 0 },
     ...(user.role === "admin"
-      ? [{ href: "/admin", label: "Admin", icon: FiShield, badge: 0 }]
+      ? [
+          {
+            href: "/admin",
+            label: "Admin",
+            icon: FiShield,
+            badge: adminPendingAlerts,
+          },
+        ]
       : []),
   ];
 
@@ -415,6 +429,19 @@ export default function AppShell({
               </div>
 
               <nav aria-label="Menu samping mobile" className="space-y-1">
+                <Link
+                  href="/recent"
+                  prefetch
+                  className={`flex min-h-[44px] items-center gap-3 rounded-full px-4 text-sm font-medium ${
+                    pathname === "/recent" || pathname.startsWith("/recent/")
+                      ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                      : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                  }`}
+                >
+                  <FiClock size={17} />
+                  <span>Terbaru</span>
+                </Link>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -436,14 +463,21 @@ export default function AppShell({
                       key={item.href}
                       href={item.href}
                       prefetch
-                      className={`flex min-h-[44px] items-center gap-3 rounded-full px-4 text-sm font-medium ${
+                      className={`flex min-h-[44px] items-center justify-between gap-3 rounded-full px-4 text-sm font-medium ${
                         active
                           ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
                           : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
                       }`}
                     >
-                      <Icon size={17} />
-                      <span>{item.label}</span>
+                      <span className="flex items-center gap-3">
+                        <Icon size={17} />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.badge > 0 && (
+                        <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                          {item.badge}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -503,15 +537,6 @@ export default function AppShell({
                 >
                   <FiLogOut size={16} />
                 </button>
-              </div>
-              <div className="mt-2 flex items-center justify-center gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
-                <Link href="/privacy" className="hover:underline">
-                  Privasi
-                </Link>
-                <span>·</span>
-                <Link href="/terms" className="hover:underline">
-                  Ketentuan
-                </Link>
               </div>
             </div>
           </aside>
@@ -651,7 +676,11 @@ export default function AppShell({
                       <span>{item.label}</span>
                     </span>
                     {item.badge > 0 && (
-                      <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold text-white ${
+                          item.href === "/admin" ? "bg-amber-500" : "bg-blue-600"
+                        }`}
+                      >
                         {item.badge}
                       </span>
                     )}
@@ -704,15 +733,6 @@ export default function AppShell({
               >
                 <FiLogOut size={15} />
               </button>
-            </div>
-            <div className="mt-1.5 flex items-center gap-2 px-2 text-[11px] text-neutral-500 dark:text-neutral-400">
-              <Link href="/privacy" className="hover:underline">
-                Privasi
-              </Link>
-              <span>·</span>
-              <Link href="/terms" className="hover:underline">
-                Ketentuan
-              </Link>
             </div>
           </div>
         </aside>

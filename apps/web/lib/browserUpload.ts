@@ -2,6 +2,8 @@
 
 import { CHUNK_SIZE_BYTES, UPLOAD_CONCURRENCY } from "@ofikur-cloud/shared";
 
+import { estimateImageSkinExposure } from "./imageSafety";
+
 export interface UploadProgressEvent {
   phase: "hashing" | "thumbnail" | "uploading" | "finalizing";
   uploadedBytes: number;
@@ -22,7 +24,7 @@ export async function computeFileSha256Hex(file: File): Promise<string> {
 export async function generateWebpThumbnail(
   file: File,
   maxSide = 400,
-): Promise<{ blob: Blob; width: number; height: number } | null> {
+): Promise<{ blob: Blob; width: number; height: number; riskScore: number } | null> {
   if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
     return null;
   }
@@ -47,12 +49,14 @@ export async function generateWebpThumbnail(
     const originalHeight = bitmap.height;
     bitmap.close();
 
+    const riskScore = estimateImageSkinExposure(ctx, width, height);
+
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob((result) => resolve(result), "image/webp", 0.78),
     );
     if (!blob) return null;
 
-    return { blob, width: originalWidth, height: originalHeight };
+    return { blob, width: originalWidth, height: originalHeight, riskScore };
   } catch {
     return null;
   }
@@ -80,6 +84,7 @@ export async function uploadFileViaWeb(
 
   let thumbnailBlob: Blob | null = null;
   let exifMeta: Record<string, unknown> | null = null;
+  let clientRiskScore = 0;
 
   if (file.type.startsWith("image/") && file.type !== "image/svg+xml") {
     options.onProgress?.({
@@ -92,6 +97,7 @@ export async function uploadFileViaWeb(
     const thumb = await generateWebpThumbnail(file);
     if (thumb) {
       thumbnailBlob = thumb.blob;
+      clientRiskScore = thumb.riskScore;
       exifMeta = { width: thumb.width, height: thumb.height };
     }
   }
@@ -107,6 +113,7 @@ export async function uploadFileViaWeb(
       sha256Hash,
       folderId: options.folderId ?? null,
       exifMeta,
+      clientRiskScore,
       takenAt: file.lastModified ? new Date(file.lastModified).toISOString() : null,
     }),
   });

@@ -14,6 +14,7 @@ interface MeResponse {
   };
   user: CloudUser | null;
   pendingTransfers?: number;
+  adminPendingAlerts?: number;
   accessRequest?: AccessRequestItem | null;
 }
 
@@ -104,6 +105,7 @@ export function useCloudSession() {
     identity: data?.identity ?? null,
     user: data?.user ?? null,
     pendingTransfers: data?.pendingTransfers ?? 0,
+    adminPendingAlerts: data?.adminPendingAlerts ?? 0,
     accessRequest: data?.accessRequest ?? null,
     refresh,
   };

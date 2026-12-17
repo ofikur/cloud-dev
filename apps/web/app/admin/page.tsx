@@ -20,6 +20,7 @@ import {
 } from "react-icons/fi";
 import {
   AccessRequestItem,
+  BlockedHashItem,
   CloudUser,
   ContentReportItem,
   InviteRecord,
@@ -62,12 +63,20 @@ interface AdminCacheState {
   reports: ContentReportItem[];
   activeShares: ActiveShareSummary[];
   recentChannelPosts: RecentChannelPostSummary[];
+  blockedHashes: BlockedHashItem[];
 }
 
 type AdminTab = "requests" | "members" | "moderation" | "invites";
 
+const REPORT_TARGET_LABEL: Record<string, string> = {
+  upload_file: "Unggahan Drive",
+  channel_post: "Kiriman Channel",
+  share_link: "Link Publik",
+  transfer: "Kirim Antar User",
+};
+
 export default function AdminPage() {
-  const { user } = useCloudSession();
+  const { user, refresh: refreshSession } = useCloudSession();
   const initialAdmin = getCachedData<AdminCacheState>("admin:all");
 
   const [tab, setTab] = useState<AdminTab>("requests");
@@ -89,6 +98,9 @@ export default function AdminPage() {
   const [recentChannelPosts, setRecentChannelPosts] = useState<
     RecentChannelPostSummary[]
   >(initialAdmin?.recentChannelPosts ?? []);
+  const [blockedHashes, setBlockedHashes] = useState<BlockedHashItem[]>(
+    initialAdmin?.blockedHashes ?? [],
+  );
 
   const [loading, setLoading] = useState(!initialAdmin);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +116,8 @@ export default function AdminPage() {
   const [approveQuotaGb, setApproveQuotaGb] = useState("20");
   const [banModalUser, setBanModalUser] = useState<CloudUser | null>(null);
   const [banReason, setBanReason] = useState("");
+  const [newHashInput, setNewHashInput] = useState("");
+  const [newHashReason, setNewHashReason] = useState("");
 
   const loadAdminData = useCallback(async () => {
     const existing = getCachedData<AdminCacheState>("admin:all");
@@ -114,6 +128,7 @@ export default function AdminPage() {
       setReports(existing.reports);
       setActiveShares(existing.activeShares);
       setRecentChannelPosts(existing.recentChannelPosts);
+      setBlockedHashes(existing.blockedHashes ?? []);
       setLoading(false);
     } else {
       setLoading(true);
@@ -145,6 +160,7 @@ export default function AdminPage() {
         reports: repJson.reports ?? [],
         activeShares: repJson.activeShares ?? [],
         recentChannelPosts: repJson.recentChannelPosts ?? [],
+        blockedHashes: repJson.blockedHashes ?? [],
       };
       setCachedData("admin:all", nextAdmin);
       setInvites(nextAdmin.invites);
@@ -153,6 +169,7 @@ export default function AdminPage() {
       setReports(nextAdmin.reports);
       setActiveShares(nextAdmin.activeShares);
       setRecentChannelPosts(nextAdmin.recentChannelPosts);
+      setBlockedHashes(nextAdmin.blockedHashes);
     } catch (err) {
       if (!existing) {
         setError(err instanceof Error ? err.message : "Gagal memuat data.");
@@ -187,7 +204,7 @@ export default function AdminPage() {
       if (!res.ok) {
         throw new Error(json.message ?? "Gagal memproses permintaan.");
       }
-      await loadAdminData();
+      await Promise.all([loadAdminData(), refreshSession()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memproses permintaan.");
     } finally {
@@ -241,16 +258,17 @@ export default function AdminPage() {
     reportId: string,
     action: "takedown" | "dismiss",
     banUser = false,
+    blockHash = true,
   ) => {
     setBusyId(reportId);
     try {
       const res = await fetch(`/api/admin/reports/${reportId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, banUser }),
+        body: JSON.stringify({ action, banUser, blockHash }),
       });
       if (res.ok) {
-        await loadAdminData();
+        await Promise.all([loadAdminData(), refreshSession()]);
       }
     } finally {
       setBusyId(null);
@@ -261,13 +279,61 @@ export default function AdminPage() {
     action: "revoke_share" | "delete_channel_post" | "flag_sensitive_post",
     targetId: string,
     isSensitive?: boolean,
+    blockHash = false,
   ) => {
     setBusyId(targetId);
     try {
       const res = await fetch("/api/admin/reports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, targetId, isSensitive }),
+        body: JSON.stringify({ action, targetId, isSensitive, blockHash }),
+      });
+      if (res.ok) {
+        await loadAdminData();
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleBlockHashSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newHashInput.trim()) return;
+    setError(null);
+    setBusyId("block-hash");
+    try {
+      const res = await fetch("/api/admin/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "block_hash",
+          sha256Hash: newHashInput.trim(),
+          reason: newHashReason.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.message ?? "Gagal menambahkan hash blokir.");
+      }
+      setNewHashInput("");
+      setNewHashReason("");
+      await loadAdminData();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Gagal menambahkan hash blokir.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUnblockHash = async (sha256Hash: string) => {
+    setBusyId(sha256Hash);
+    try {
+      const res = await fetch("/api/admin/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "unblock_hash", sha256Hash }),
       });
       if (res.ok) {
         await loadAdminData();
@@ -638,9 +704,15 @@ export default function AdminPage() {
                             <span className="rounded bg-red-50 px-2 py-0.5 text-[11px] font-semibold uppercase text-red-700 dark:bg-red-950/60 dark:text-red-300">
                               {rep.category}
                             </span>
-                            <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400">
-                              [{rep.target_type}]
+                            <span className="rounded bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                              {REPORT_TARGET_LABEL[rep.target_type] ?? rep.target_type}
                             </span>
+                            {!rep.reporter_id &&
+                              rep.reporter_email === "Sistem Deteksi Otomatis" && (
+                                <span className="rounded bg-purple-50 px-2 py-0.5 text-[11px] font-medium text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
+                                  Auto-Deteksi
+                                </span>
+                              )}
                             <span
                               className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                                 rep.status === "open"
@@ -679,12 +751,12 @@ export default function AdminPage() {
                               type="button"
                               disabled={busyId === rep.id}
                               onClick={() =>
-                                void handleResolveReport(rep.id, "takedown", false)
+                                void handleResolveReport(rep.id, "takedown", false, true)
                               }
                               className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-amber-600 px-3 text-xs font-medium text-white hover:bg-amber-700"
                             >
                               <FiTrash2 size={13} />
-                              <span>Hapus / Cabut</span>
+                              <span>Hapus &amp; Blokir Hash</span>
                             </button>
                             {rep.reported_user_id &&
                               rep.reported_user_id !== user?.id && (
@@ -692,19 +764,19 @@ export default function AdminPage() {
                                   type="button"
                                   disabled={busyId === rep.id}
                                   onClick={() =>
-                                    void handleResolveReport(rep.id, "takedown", true)
+                                    void handleResolveReport(rep.id, "takedown", true, true)
                                   }
                                   className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-red-600 px-3 text-xs font-medium text-white hover:bg-red-700"
                                 >
                                   <FiSlash size={13} />
-                                  <span>Hapus & Ban</span>
+                                  <span>Hapus &amp; Ban</span>
                                 </button>
                               )}
                             <button
                               type="button"
                               disabled={busyId === rep.id}
                               onClick={() =>
-                                void handleResolveReport(rep.id, "dismiss", false)
+                                void handleResolveReport(rep.id, "dismiss", false, false)
                               }
                               className="min-h-[38px] rounded-lg border border-neutral-300 px-3 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                             >
@@ -828,14 +900,88 @@ export default function AdminPage() {
                             type="button"
                             disabled={busyId === p.id}
                             onClick={() =>
-                              void handleProactiveModerate("delete_channel_post", p.id)
+                              void handleProactiveModerate(
+                                "delete_channel_post",
+                                p.id,
+                                undefined,
+                                true,
+                              )
                             }
                             className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-700"
                           >
                             <FiTrash2 size={13} />
-                            <span>Hapus</span>
+                            <span>Hapus &amp; Blokir Hash</span>
                           </button>
                         </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* SHA-256 Hash Blocklist (Auto-Reject Upload) */}
+              <section className="space-y-3">
+                <div>
+                  <h2 className="text-sm font-semibold">
+                    Daftar Hash File Diblokir ({blockedHashes.length})
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    File dengan SHA-256 di daftar ini otomatis ditolak saat siapa pun mencoba mengunggahnya kembali.
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={handleBlockHashSubmit}
+                  className="grid gap-2.5 rounded-xl border border-neutral-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-[#18181b] sm:grid-cols-[1fr_1fr_auto]"
+                >
+                  <input
+                    type="text"
+                    value={newHashInput}
+                    onChange={(e) => setNewHashInput(e.target.value)}
+                    placeholder="SHA-256 hex (64 karakter)"
+                    className="min-h-[38px] rounded-lg border border-neutral-300 bg-white px-3 font-mono text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                  />
+                  <input
+                    type="text"
+                    value={newHashReason}
+                    onChange={(e) => setNewHashReason(e.target.value)}
+                    placeholder="Alasan blokir (opsional)"
+                    className="min-h-[38px] rounded-lg border border-neutral-300 bg-white px-3 text-xs dark:border-neutral-700 dark:bg-neutral-900"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busyId === "block-hash"}
+                    className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-red-600 px-3.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    Blokir Hash
+                  </button>
+                </form>
+
+                {blockedHashes.length > 0 && (
+                  <div className="divide-y divide-neutral-200 rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-[#18181b]">
+                    {blockedHashes.map((item) => (
+                      <div
+                        key={item.sha256_hash}
+                        className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-mono text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                            {item.sha256_hash}
+                          </p>
+                          <p className="truncate text-xs text-neutral-500">
+                            {item.file_name ? `${item.file_name} · ` : ""}
+                            {item.reason || "Diblokir administrator"} ·{" "}
+                            {formatDateTime(item.created_at)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busyId === item.sha256_hash}
+                          onClick={() => void handleUnblockHash(item.sha256_hash)}
+                          className="min-h-[34px] shrink-0 rounded-lg border border-neutral-300 px-3 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                        >
+                          Buka Blokir
+                        </button>
                       </div>
                     ))}
                   </div>

@@ -106,6 +106,7 @@ create table if not exists public.cloud_files (
   taken_at timestamptz,
   exif_meta jsonb,
   is_starred boolean not null default false,
+  is_sensitive boolean not null default false,
   is_trashed boolean not null default false,
   trashed_at timestamptz,
   created_at timestamptz not null default now(),
@@ -157,6 +158,8 @@ create table if not exists public.cloud_upload_sessions (
   thumbnail_path text,
   taken_at timestamptz,
   exif_meta jsonb,
+  client_risk_score double precision not null default 0,
+  is_sensitive_flagged boolean not null default false,
   status text not null default 'pending' check (status in ('pending', 'completed', 'aborted', 'expired')),
   expires_at timestamptz not null,
   created_at timestamptz not null default now()
@@ -445,7 +448,7 @@ create table if not exists public.cloud_content_reports (
   id uuid primary key default gen_random_uuid(),
   reporter_id uuid references public.cloud_users(id) on delete set null,
   reporter_email text,
-  target_type text not null check (target_type in ('channel_post', 'transfer', 'share_link')),
+  target_type text not null check (target_type in ('channel_post', 'transfer', 'share_link', 'upload_file')),
   target_id uuid not null,
   reported_user_id uuid references public.cloud_users(id) on delete set null,
   category text not null check (category in ('nsfw', 'violence', 'malware', 'privacy', 'copyright', 'other')),
@@ -470,6 +473,17 @@ create index if not exists idx_cloud_content_reports_reported_user_id
 create index if not exists idx_cloud_content_reports_resolved_by
   on public.cloud_content_reports (resolved_by);
 
+create table if not exists public.cloud_blocked_hashes (
+  sha256_hash text primary key,
+  file_name text,
+  reason text,
+  blocked_by uuid references public.cloud_users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_blocked_hashes_blocked_by
+  on public.cloud_blocked_hashes (blocked_by);
+
 -- 14. Lock down direct anon/client PostgREST access (backend uses SUPABASE_SERVICE_ROLE_KEY)
 alter table public.cloud_users enable row level security;
 alter table public.cloud_invites enable row level security;
@@ -488,6 +502,7 @@ alter table public.cloud_channel_invites enable row level security;
 alter table public.cloud_channel_posts enable row level security;
 alter table public.cloud_access_requests enable row level security;
 alter table public.cloud_content_reports enable row level security;
+alter table public.cloud_blocked_hashes enable row level security;
 
 revoke all on table
   public.cloud_users,
@@ -506,7 +521,8 @@ revoke all on table
   public.cloud_channel_invites,
   public.cloud_channel_posts,
   public.cloud_access_requests,
-  public.cloud_content_reports
+  public.cloud_content_reports,
+  public.cloud_blocked_hashes
 from anon, authenticated;
 
 -- 15. Private Storage Bucket for compressed WebP thumbnails

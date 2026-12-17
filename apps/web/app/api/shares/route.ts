@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireCloudUser } from "@/lib/auth";
 import { generateSlug, hashPassword } from "@/lib/crypto";
+import { recordAutoModerationAlert, scanContentRisk } from "@/lib/moderation";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -63,11 +64,16 @@ export async function POST(req: Request) {
   const supabase = getSupabaseAdmin();
   const { data: file } = await supabase
     .from("cloud_files")
-    .select("id")
+    .select("id, name, mime_type, is_sensitive")
     .eq("id", fileId)
     .eq("user_id", auth.user.id)
     .eq("is_trashed", false)
-    .maybeSingle();
+    .maybeSingle<{
+      id: string;
+      name: string;
+      mime_type: string;
+      is_sensitive: boolean;
+    }>();
 
   if (!file) {
     return NextResponse.json({ message: "File tidak ditemukan." }, { status: 404 });
@@ -112,6 +118,26 @@ export async function POST(req: Request) {
       { message: error?.message ?? "Gagal membuat share link." },
       { status: 500 },
     );
+  }
+
+  const riskCheck = scanContentRisk({
+    filename: file.name,
+    mimeType: file.mime_type,
+    context: "share",
+  });
+  if (riskCheck.flagged || file.is_sensitive) {
+    void recordAutoModerationAlert({
+      targetType: "share_link",
+      targetId: created.id,
+      reportedUserId: auth.user.id,
+      reportedUserEmail: auth.user.email,
+      category: riskCheck.flagged ? riskCheck.category : "nsfw",
+      reasons:
+        riskCheck.reasons.length > 0
+          ? riskCheck.reasons
+          : ["File yang ditandai sensitif dibagikan melalui link publik"],
+      fileName: file.name,
+    });
   }
 
   return NextResponse.json(

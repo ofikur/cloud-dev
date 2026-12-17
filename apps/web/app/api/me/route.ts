@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getSessionIdentity, resolveCloudUserByEmail } from "@/lib/auth";
+import { notifyAdminTelegram } from "@/lib/notifyAdmin";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,18 @@ export async function GET() {
         .select("*")
         .maybeSingle<typeof existingReq>();
       accessRequest = inserted ?? null;
+      if (inserted) {
+        void notifyAdminTelegram(
+          [
+            "🔔 Permintaan Akses Baru - CloudODev",
+            `Email: ${identity.email}`,
+            identity.name ? `Nama: ${identity.name}` : null,
+            "Buka menu Admin > Permintaan Akses untuk ACC atau Tolak.",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+      }
     } else if (
       existingReq.status === "pending" &&
       (existingReq.name !== identity.name || existingReq.avatar_url !== identity.avatarUrl)
@@ -70,11 +83,29 @@ export async function GET() {
     });
   }
 
-  const { count: pendingTransfers } = await supabase
-    .from("cloud_user_transfers")
-    .select("id", { count: "exact", head: true })
-    .eq("recipient_id", user.id)
-    .eq("status", "pending");
+  const [{ count: pendingTransfers }, adminAlerts] = await Promise.all([
+    supabase
+      .from("cloud_user_transfers")
+      .select("id", { count: "exact", head: true })
+      .eq("recipient_id", user.id)
+      .eq("status", "pending"),
+    user.role === "admin"
+      ? Promise.all([
+          supabase
+            .from("cloud_access_requests")
+            .select("id", { count: "exact", head: true })
+            .eq("status", "pending"),
+          supabase
+            .from("cloud_content_reports")
+            .select("id", { count: "exact", head: true })
+            .eq("status", "open"),
+        ])
+      : Promise.resolve(null),
+  ]);
+
+  const adminPendingAlerts = adminAlerts
+    ? (adminAlerts[0].count ?? 0) + (adminAlerts[1].count ?? 0)
+    : 0;
 
   return NextResponse.json({
     authenticated: true,
@@ -82,5 +113,6 @@ export async function GET() {
     identity,
     user,
     pendingTransfers: pendingTransfers ?? 0,
+    adminPendingAlerts,
   });
 }

@@ -8,6 +8,11 @@ import {
 import { requireCloudUser } from "@/lib/auth";
 import { getBridgePublicUrl, signUploadBridgeToken } from "@/lib/bridgeClient";
 import { decryptDek, encryptDek, generateDekBase64 } from "@/lib/crypto";
+import {
+  isSha256Blocked,
+  recordAutoModerationAlert,
+  scanContentRisk,
+} from "@/lib/moderation";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +29,7 @@ export async function POST(req: Request) {
     folderId?: string | null;
     targetFileId?: string | null;
     exifMeta?: Record<string, unknown> | null;
+    clientRiskScore?: number;
     takenAt?: string | null;
   };
 
@@ -52,6 +58,31 @@ export async function POST(req: Request) {
       { status: 413 },
     );
   }
+
+  const clientRiskScore =
+    typeof body.clientRiskScore === "number" && Number.isFinite(body.clientRiskScore)
+      ? Math.max(0, Math.min(1, body.clientRiskScore))
+      : 0;
+
+  // Reject hashes explicitly blocklisted by administrators before accepting chunks
+  const blockedCheck = await isSha256Blocked(sha256Hash);
+  if (blockedCheck.blocked) {
+    return NextResponse.json(
+      {
+        message: blockedCheck.reason
+          ? `Upload ditolak: ${blockedCheck.reason}`
+          : "File ini masuk daftar blokir keamanan administrator.",
+      },
+      { status: 403 },
+    );
+  }
+
+  const riskCheck = scanContentRisk({
+    filename,
+    mimeType,
+    clientRiskScore,
+    context: "upload",
+  });
 
   const supabase = getSupabaseAdmin();
   const folderId = body.folderId ?? null;
@@ -95,6 +126,7 @@ export async function POST(req: Request) {
           media_kind: mediaKind,
           size_bytes: totalSize,
           thumbnail_path: existingObj.thumbnail_path,
+          is_sensitive: riskCheck.autoSensitive,
           taken_at: body.takenAt ?? null,
           exif_meta: body.exifMeta ?? null,
         })
@@ -130,6 +162,18 @@ export async function POST(req: Request) {
           target_user_id: auth.user.id,
           delta: totalSize,
         });
+
+        if (riskCheck.flagged) {
+          void recordAutoModerationAlert({
+            targetType: "upload_file",
+            targetId: createdFile.id,
+            reportedUserId: auth.user.id,
+            reportedUserEmail: auth.user.email,
+            category: riskCheck.category,
+            reasons: riskCheck.reasons,
+            fileName: filename,
+          });
+        }
 
         const { data: fullFile } = await supabase
           .from("cloud_files")
@@ -225,6 +269,8 @@ export async function POST(req: Request) {
       encrypted_dek: encryptedDek,
       taken_at: body.takenAt ?? null,
       exif_meta: body.exifMeta ?? null,
+      client_risk_score: clientRiskScore,
+      is_sensitive_flagged: riskCheck.autoSensitive,
       expires_at: expiresAt,
     })
     .select("id")

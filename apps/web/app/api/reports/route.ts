@@ -3,9 +3,30 @@ import { ReportCategory } from "@ofikur-cloud/shared";
 
 import { getSessionIdentity, resolveCloudUserByEmail } from "@/lib/auth";
 import { requireChannelMembership } from "@/lib/channels";
+import { notifyAdminTelegram } from "@/lib/notifyAdmin";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
+
+function notifyManualReport(
+  sourceLabel: string,
+  category: ReportCategory,
+  itemLabel: string,
+  reporterLabel: string,
+  details: string | null,
+) {
+  void notifyAdminTelegram(
+    [
+      `🚩 Laporan ${sourceLabel} - CloudODev`,
+      `Kategori: ${category.toUpperCase()}`,
+      `Item: ${itemLabel}`,
+      `Pelapor: ${reporterLabel}`,
+      details ? `Catatan: ${details}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+}
 
 const ALLOWED_CATEGORIES: ReportCategory[] = [
   "nsfw",
@@ -94,6 +115,13 @@ export async function POST(req: Request) {
     if (error) {
       return NextResponse.json({ message: error.message }, { status: 500 });
     }
+    notifyManualReport(
+      "Link Publik",
+      category,
+      share.file?.name || share.id,
+      identity?.email || "Pengunjung Publik",
+      details,
+    );
     return NextResponse.json({ ok: true, report }, { status: 201 });
   }
 
@@ -161,6 +189,13 @@ export async function POST(req: Request) {
     if (error) {
       return NextResponse.json({ message: error.message }, { status: 500 });
     }
+    notifyManualReport(
+      "Kiriman Channel",
+      category,
+      post.file_name || post.message?.slice(0, 80) || "Pesan Channel",
+      cloudUser.email,
+      details,
+    );
     return NextResponse.json({ ok: true, report }, { status: 201 });
   }
 
@@ -204,5 +239,12 @@ export async function POST(req: Request) {
   if (error) {
     return NextResponse.json({ message: error.message }, { status: 500 });
   }
+  notifyManualReport(
+    "Transfer File",
+    category,
+    transfer.file_name,
+    cloudUser.email,
+    details,
+  );
   return NextResponse.json({ ok: true, report }, { status: 201 });
 }

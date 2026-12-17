@@ -63,6 +63,7 @@ export interface CloudFileItem {
   taken_at: string | null;
   exif_meta: Record<string, unknown> | null;
   is_starred: boolean;
+  is_sensitive?: boolean;
   is_trashed: boolean;
   trashed_at: string | null;
   created_at: string;
@@ -213,7 +214,7 @@ export interface ContentReportItem {
   id: string;
   reporter_id: string | null;
   reporter_email: string | null;
-  target_type: "channel_post" | "transfer" | "share_link";
+  target_type: "channel_post" | "transfer" | "share_link" | "upload_file";
   target_id: string;
   reported_user_id: string | null;
   category: ReportCategory;
@@ -226,4 +227,12 @@ export interface ContentReportItem {
   created_at: string;
   reporter?: ChannelUserSummary | null;
   reported_user?: ChannelUserSummary | null;
+}
+
+export interface BlockedHashItem {
+  sha256_hash: string;
+  file_name: string | null;
+  reason: string | null;
+  blocked_by: string | null;
+  created_at: string;
 }

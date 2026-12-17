@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireAdminUser } from "@/lib/auth";
+import { blockSha256Hash, blockStorageHashByObjectId } from "@/lib/moderation";
 import { decrementStorageRefAndPurgeIfZero } from "@/lib/storageCleanup";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -15,6 +16,7 @@ export async function GET() {
     { data: reports, error: repErr },
     { data: activeShares, error: shareErr },
     { data: recentChannelPosts, error: postErr },
+    { data: blockedHashes, error: hashErr },
   ] = await Promise.all([
     supabase
       .from("cloud_content_reports")
@@ -50,15 +52,21 @@ export async function GET() {
       )
       .order("created_at", { ascending: false })
       .limit(50),
+    supabase
+      .from("cloud_blocked_hashes")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
 
-  if (repErr || shareErr || postErr) {
+  if (repErr || shareErr || postErr || hashErr) {
     return NextResponse.json(
       {
         message:
           repErr?.message ??
           shareErr?.message ??
           postErr?.message ??
+          hashErr?.message ??
           "Gagal memuat moderasi.",
       },
       { status: 500 },
@@ -69,6 +77,7 @@ export async function GET() {
     reports: reports ?? [],
     activeShares: activeShares ?? [],
     recentChannelPosts: recentChannelPosts ?? [],
+    blockedHashes: blockedHashes ?? [],
   });
 }
 
@@ -80,10 +89,49 @@ export async function POST(req: Request) {
   if (!auth.ok) return auth.response;
 
   const body = (await req.json().catch(() => ({}))) as {
-    action?: "revoke_share" | "delete_channel_post" | "flag_sensitive_post";
+    action?:
+      | "revoke_share"
+      | "delete_channel_post"
+      | "flag_sensitive_post"
+      | "block_hash"
+      | "unblock_hash";
     targetId?: string;
+    sha256Hash?: string;
+    fileName?: string;
+    reason?: string;
     isSensitive?: boolean;
+    blockHash?: boolean;
   };
+
+  if (body.action === "block_hash") {
+    const hash = body.sha256Hash?.trim().toLowerCase() ?? "";
+    const ok = await blockSha256Hash({
+      sha256Hash: hash,
+      fileName: body.fileName ?? null,
+      reason: body.reason ?? "Diblokir administrator dari panel moderasi.",
+      adminId: auth.user.id,
+    });
+    if (!ok) {
+      return NextResponse.json(
+        { message: "SHA-256 hash harus berupa 64 karakter hex valid." },
+        { status: 400 },
+      );
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.action === "unblock_hash") {
+    const hash = body.sha256Hash?.trim().toLowerCase() ?? "";
+    if (!hash) {
+      return NextResponse.json(
+        { message: "sha256Hash wajib diisi." },
+        { status: 400 },
+      );
+    }
+    const supabase = getSupabaseAdmin();
+    await supabase.from("cloud_blocked_hashes").delete().eq("sha256_hash", hash);
+    return NextResponse.json({ ok: true });
+  }
 
   const targetId = body.targetId?.trim();
   if (!targetId || !body.action) {
@@ -122,15 +170,28 @@ export async function POST(req: Request) {
   if (body.action === "delete_channel_post") {
     const { data: post } = await supabase
       .from("cloud_channel_posts")
-      .select("id, storage_object_id")
+      .select("id, file_name, storage_object_id")
       .eq("id", targetId)
-      .maybeSingle<{ id: string; storage_object_id: string | null }>();
+      .maybeSingle<{
+        id: string;
+        file_name: string | null;
+        storage_object_id: string | null;
+      }>();
 
     if (!post) {
       return NextResponse.json(
         { message: "Kiriman channel tidak ditemukan." },
         { status: 404 },
       );
+    }
+
+    if (body.blockHash && post.storage_object_id) {
+      await blockStorageHashByObjectId({
+        storageObjectId: post.storage_object_id,
+        fileName: post.file_name,
+        reason: "Dihapus & diblokir dari moderasi channel.",
+        adminId: auth.user.id,
+      }).catch(() => null);
     }
 
     const { error } = await supabase

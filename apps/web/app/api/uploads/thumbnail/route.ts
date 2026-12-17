@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { THUMBNAIL_BUCKET_NAME } from "@ofikur-cloud/shared";
 
 import { requireCloudUser } from "@/lib/auth";
+import { moderateImageBufferWithOpenAI } from "@/lib/moderation";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -37,10 +38,15 @@ export async function POST(req: Request) {
   const supabase = getSupabaseAdmin();
   const { data: session } = await supabase
     .from("cloud_upload_sessions")
-    .select("id, user_id")
+    .select("id, user_id, client_risk_score, is_sensitive_flagged")
     .eq("id", uploadId)
     .eq("user_id", auth.user.id)
-    .maybeSingle();
+    .maybeSingle<{
+      id: string;
+      user_id: string;
+      client_risk_score: number;
+      is_sensitive_flagged: boolean;
+    }>();
 
   if (!session) {
     return NextResponse.json(
@@ -66,9 +72,22 @@ export async function POST(req: Request) {
     );
   }
 
+  const aiMod = await moderateImageBufferWithOpenAI(
+    bytes,
+    file.type || "image/webp",
+  );
+
   await supabase
     .from("cloud_upload_sessions")
-    .update({ thumbnail_path: objectPath })
+    .update({
+      thumbnail_path: objectPath,
+      ...(aiMod?.flagged
+        ? {
+            is_sensitive_flagged: true,
+            client_risk_score: Math.max(Number(session.client_risk_score || 0), 0.99),
+          }
+        : {}),
+    })
     .eq("id", uploadId);
 
   return NextResponse.json({ ok: true, thumbnailPath: objectPath });

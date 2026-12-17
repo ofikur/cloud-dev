@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireCloudUser } from "@/lib/auth";
 import { requireChannelMembership } from "@/lib/channels";
+import { recordAutoModerationAlert, scanContentRisk } from "@/lib/moderation";
 import {
   createThumbnailSignedUrlMap,
   getSupabaseAdmin,
@@ -102,7 +103,7 @@ export async function POST(
 
   const message = body.message?.trim() || null;
   const fileId = body.fileId?.trim() || null;
-  const isSensitive = Boolean(body.isSensitive);
+  let isSensitive = Boolean(body.isSensitive);
 
   if (!message && !fileId) {
     return NextResponse.json(
@@ -135,7 +136,7 @@ export async function POST(
     const { data: file } = await supabase
       .from("cloud_files")
       .select(
-        "id, user_id, name, mime_type, media_kind, size_bytes, thumbnail_path, current_version_id, is_trashed",
+        "id, user_id, name, mime_type, media_kind, size_bytes, thumbnail_path, current_version_id, is_sensitive, is_trashed",
       )
       .eq("id", fileId)
       .eq("user_id", auth.user.id)
@@ -149,6 +150,7 @@ export async function POST(
         size_bytes: number;
         thumbnail_path: string | null;
         current_version_id: string | null;
+        is_sensitive: boolean;
         is_trashed: boolean;
       }>();
 
@@ -157,6 +159,10 @@ export async function POST(
         { message: "File tidak ditemukan di Drive Anda." },
         { status: 404 },
       );
+    }
+
+    if (file.is_sensitive) {
+      isSensitive = true;
     }
 
     const { data: version } = await supabase
@@ -183,6 +189,16 @@ export async function POST(
     };
   }
 
+  const riskCheck = scanContentRisk({
+    filename: fileFields.file_name,
+    mimeType: fileFields.mime_type,
+    message,
+    context: "channel",
+  });
+  if (riskCheck.autoSensitive) {
+    isSensitive = true;
+  }
+
   const { data: created, error } = await supabase
     .from("cloud_channel_posts")
     .insert({
@@ -198,7 +214,7 @@ export async function POST(
       sender:cloud_users!cloud_channel_posts_sender_id_fkey(id, email, name, avatar_url)
     `,
     )
-    .single<{ thumbnail_path: string | null } & Record<string, unknown>>();
+    .single<{ id: string; thumbnail_path: string | null } & Record<string, unknown>>();
 
   if (error || !created) {
     return NextResponse.json(
@@ -218,6 +234,21 @@ export async function POST(
     .from("cloud_channels")
     .update({ updated_at: new Date().toISOString() })
     .eq("id", check.channel.id);
+
+  if (riskCheck.flagged || isSensitive) {
+    void recordAutoModerationAlert({
+      targetType: "channel_post",
+      targetId: created.id,
+      reportedUserId: auth.user.id,
+      reportedUserEmail: auth.user.email,
+      category: riskCheck.flagged ? riskCheck.category : "nsfw",
+      reasons:
+        riskCheck.reasons.length > 0
+          ? riskCheck.reasons
+          : ["File/pesan channel ditandai sensitif"],
+      fileName: fileFields.file_name || message?.slice(0, 80) || "Kiriman Channel",
+    });
+  }
 
   const thumbMap = await createThumbnailSignedUrlMap([created.thumbnail_path]);
   return NextResponse.json(
