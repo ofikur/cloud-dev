@@ -13,6 +13,14 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "CloudODev",
   description: "Cloud pribadi untuk foto lossless, dokumen, channel file, dan kirim antar pengguna.",
+  icons: {
+    icon: [
+      { url: "/icon.png", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/apple-icon.png",
+  },
 };
 
 const themeInitScript = `

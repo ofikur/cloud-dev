@@ -1172,7 +1172,7 @@ function ChannelsContent() {
               )}
 
               {/* Chat File Composer */}
-              <div className="border-t border-neutral-200 bg-white px-3 py-3 dark:border-neutral-800 dark:bg-[#131314] sm:px-5">
+              <div className="border-t border-neutral-200 bg-white px-2.5 py-2.5 dark:border-neutral-800 dark:bg-[#131314] sm:px-5 sm:py-3">
                 <input
                   ref={chatInputRef}
                   type="file"
@@ -1193,14 +1193,15 @@ function ChannelsContent() {
                 ) : (
                   <form
                     onSubmit={handleSendTextSubmit}
-                    className="flex flex-wrap items-center gap-2"
+                    className="flex flex-nowrap items-center gap-1.5 sm:gap-2"
                   >
                     <button
                       type="button"
                       disabled={Boolean(uploadState)}
                       onClick={() => chatInputRef.current?.click()}
                       title="Upload file baru & kirim ke channel"
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-200 dark:hover:bg-neutral-700"
+                      aria-label="Upload file baru dan kirim ke channel"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-neutral-300 bg-white text-xs font-medium text-neutral-800 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-200 dark:hover:bg-neutral-700 sm:h-auto sm:w-auto sm:min-h-[42px] sm:gap-1.5 sm:px-3.5"
                     >
                       <FiPaperclip size={15} />
                       <span className="hidden sm:inline">Upload File</span>
@@ -1209,7 +1210,8 @@ function ChannelsContent() {
                       type="button"
                       onClick={() => setPickerOpen(true)}
                       title="Lampirkan file dari Drive Saya"
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-200 dark:hover:bg-neutral-700"
+                      aria-label="Lampirkan file dari Drive Saya"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-neutral-300 bg-white text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-200 dark:hover:bg-neutral-700 sm:h-auto sm:w-auto sm:min-h-[42px] sm:gap-1.5 sm:px-3.5"
                     >
                       <FiFolder size={15} />
                       <span className="hidden sm:inline">Dari Drive</span>
@@ -1219,8 +1221,9 @@ function ChannelsContent() {
                       type="button"
                       onClick={() => setComposerSensitive((v) => !v)}
                       title="Tandai kiriman sebagai konten sensitif (blur spoiler)"
+                      aria-label="Tandai kiriman sebagai konten sensitif"
                       aria-pressed={composerSensitive}
-                      className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-xs font-medium transition-colors sm:h-auto sm:w-auto sm:min-h-[42px] sm:gap-1.5 sm:px-3 ${
                         composerSensitive
                           ? "border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
                           : "border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-300 dark:hover:bg-neutral-700"
@@ -1234,14 +1237,15 @@ function ChannelsContent() {
                       type="text"
                       value={messageText}
                       onChange={(e) => setMessageText(e.target.value)}
-                      placeholder={`Kirim pesan atau keterangan ke #${activeChannel.name}...`}
-                      className="min-h-[42px] min-w-[160px] flex-1 rounded-full border border-neutral-300 bg-[#f0f4f9] px-4 text-sm text-neutral-900 placeholder:text-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#1e1f20] dark:text-neutral-100"
+                      placeholder={`Pesan ke #${activeChannel.name}...`}
+                      className="h-10 min-w-0 flex-1 rounded-full border border-neutral-300 bg-[#f0f4f9] px-3.5 text-sm text-neutral-900 placeholder:text-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#1e1f20] dark:text-neutral-100 sm:min-h-[42px] sm:px-4"
                     />
 
                     <button
                       type="submit"
                       disabled={sending || !messageText.trim()}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      aria-label="Kirim pesan"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:h-auto sm:w-auto sm:min-h-[42px] sm:gap-1.5 sm:px-4"
                     >
                       <FiSend size={15} />
                       <span className="hidden sm:inline">Kirim</span>
