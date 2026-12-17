@@ -1,11 +1,11 @@
 "use client";
 
-import { signIn, signOut } from "next-auth/react";
+import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FiKey, FiLogOut } from "react-icons/fi";
-import { FaGithub, FaGoogle } from "react-icons/fa";
 
+import OAuthButtons from "@/components/OAuthButtons";
 import { useCloudSession } from "@/lib/useCloudSession";
 
 interface InviteGateViewProps {
@@ -86,8 +86,7 @@ export default function InviteGateView({ initialCode = "" }: InviteGateViewProps
         {!authenticated ? (
           <div className="space-y-4">
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              Masuk terlebih dahulu menggunakan akun Google atau GitHub untuk
-              mengaktifkan kode undangan{" "}
+              Masuk terlebih dahulu untuk mengaktifkan kode undangan{" "}
               {initialCode ? (
                 <code className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs dark:bg-neutral-800">
                   {initialCode}
@@ -97,22 +96,7 @@ export default function InviteGateView({ initialCode = "" }: InviteGateViewProps
               )}
               .
             </p>
-            <button
-              type="button"
-              onClick={() => signIn("google", { callbackUrl })}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              <FaGoogle size={16} />
-              <span>Lanjut dengan Google</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => signIn("github", { callbackUrl })}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-lg border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:bg-neutral-800"
-            >
-              <FaGithub size={16} />
-              <span>Lanjut dengan GitHub</span>
-            </button>
+            <OAuthButtons callbackUrl={callbackUrl} verb="Lanjut" />
           </div>
         ) : (
           <form

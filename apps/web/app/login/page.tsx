@@ -1,11 +1,10 @@
 "use client";
 
-import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { FiLock, FiMoon, FiSun } from "react-icons/fi";
-import { FaGithub, FaGoogle } from "react-icons/fa";
 
+import OAuthButtons from "@/components/OAuthButtons";
 import { useThemeMode } from "@/components/Providers";
 import { useCloudSession } from "@/lib/useCloudSession";
 
@@ -54,25 +53,7 @@ function LoginContent() {
           <span>Akses khusus undangan. Masuk dengan akun yang terdaftar atau gunakan kode undangan.</span>
         </div>
 
-        <div className="space-y-3">
-          <button
-            type="button"
-            onClick={() => signIn("google", { callbackUrl })}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#18181b]"
-          >
-            <FaGoogle size={16} />
-            <span>Masuk dengan Google</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => signIn("github", { callbackUrl })}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-lg border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:bg-neutral-800"
-          >
-            <FaGithub size={16} />
-            <span>Masuk dengan GitHub</span>
-          </button>
-        </div>
+        <OAuthButtons callbackUrl={callbackUrl} verb="Masuk" />
       </div>
     </main>
   );
