@@ -12,6 +12,7 @@ import {
   FiImage,
   FiInbox,
   FiLogOut,
+  FiMenu,
   FiMoon,
   FiPlus,
   FiSearch,
@@ -27,7 +28,7 @@ import { useThemeMode } from "./Providers";
 import UploadQueueDrawer from "./UploadQueueDrawer";
 import { formatBytes } from "@/lib/format";
 import { useUploadStore } from "@/lib/uploadStore";
-import { useCloudSession } from "@/lib/useCloudSession";
+import { useCloudSession, useCloudSessionStore } from "@/lib/useCloudSession";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -37,6 +38,46 @@ interface AppShellProps {
   searchPlaceholder?: string;
   onNewFolder?: () => void;
   noPadding?: boolean;
+}
+
+function ProfileAvatar({
+  avatarUrl,
+  name,
+  email,
+  sizeClass = "h-8 w-8",
+}: {
+  avatarUrl: string | null | undefined;
+  name: string | null | undefined;
+  email: string;
+  sizeClass?: string;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const initialLetter = (name || email || "U").charAt(0).toUpperCase();
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarUrl]);
+
+  if (avatarUrl && !imgFailed) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={avatarUrl}
+        alt={name || email}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className={`${sizeClass} shrink-0 rounded-full object-cover ring-1 ring-neutral-300 dark:ring-neutral-700`}
+      />
+    );
+  }
+
+  return (
+    <span
+      className={`flex ${sizeClass} shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white`}
+    >
+      {initialLetter}
+    </span>
+  );
 }
 
 export default function AppShell({
@@ -52,7 +93,11 @@ export default function AppShell({
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const newMenuRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
+
   const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState("");
 
   const { theme, toggleTheme } = useThemeMode();
@@ -62,10 +107,12 @@ export default function AppShell({
     error,
     authenticated,
     invited,
+    identity,
     user,
     pendingTransfers,
     refresh,
   } = useCloudSession();
+  const resetSession = useCloudSessionStore((s) => s.resetSession);
 
   useEffect(() => {
     if (loading) return;
@@ -77,20 +124,34 @@ export default function AppShell({
   }, [authenticated, invited, loading, router]);
 
   useEffect(() => {
-    if (!newMenuOpen) return;
+    setMobileDrawerOpen(false);
+    setProfileMenuOpen(false);
+    setNewMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!newMenuOpen && !profileMenuOpen) return;
     const onPointerDown = (ev: MouseEvent) => {
       if (
+        newMenuOpen &&
         newMenuRef.current &&
         !newMenuRef.current.contains(ev.target as Node)
       ) {
         setNewMenuOpen(false);
       }
+      if (
+        profileMenuOpen &&
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(ev.target as Node)
+      ) {
+        setProfileMenuOpen(false);
+      }
     };
     window.addEventListener("mousedown", onPointerDown);
     return () => window.removeEventListener("mousedown", onPointerDown);
-  }, [newMenuOpen]);
+  }, [newMenuOpen, profileMenuOpen]);
 
-  if (loading) {
+  if (loading && !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f8fafd] p-6 dark:bg-[#1b1b1d]">
         <div className="flex flex-col items-center gap-3">
@@ -103,7 +164,7 @@ export default function AppShell({
     );
   }
 
-  if (error) {
+  if (error && !user) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f8fafd] p-6 text-center dark:bg-[#1b1b1d]">
         <p className="text-sm font-medium text-red-700 dark:text-red-400">
@@ -123,6 +184,8 @@ export default function AppShell({
   if (!user) {
     return null;
   }
+
+  const avatarSrc = user.avatar_url || identity?.avatarUrl || null;
 
   const navItems = [
     { href: "/drive", label: "Drive Saya", mobileLabel: "Drive", icon: FiHardDrive, badge: 0 },
@@ -182,9 +245,20 @@ export default function AppShell({
     }
   };
 
-  const initialLetter = (user.name || user.email || "U")
-    .charAt(0)
-    .toUpperCase();
+  const handleTriggerNewFolder = () => {
+    setNewMenuOpen(false);
+    setMobileDrawerOpen(false);
+    if (onNewFolder) {
+      onNewFolder();
+    } else {
+      router.push("/drive?newFolder=1");
+    }
+  };
+
+  const handleSignOut = () => {
+    resetSession();
+    void signOut({ callbackUrl: "/login" });
+  };
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#f8fafd] text-neutral-900 dark:bg-[#1b1b1d] dark:text-neutral-100">
@@ -196,21 +270,33 @@ export default function AppShell({
         onChange={handleFileChange}
       />
 
-      {/* Mobile Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-neutral-200 bg-[#f8fafd] px-3.5 py-2.5 dark:border-neutral-800 dark:bg-[#1b1b1d] lg:hidden">
-        <Link
-          href="/drive"
-          className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-1"
-        >
-          <CloudODevLogo size="sm" />
-        </Link>
-        <div className="flex items-center gap-1.5">
+      {/* Mobile Header (Kanan-Kiri Google Drive Bar + Profile Google Avatar) */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-neutral-200 bg-[#f8fafd] px-3 py-2 dark:border-neutral-800 dark:bg-[#1b1b1d] lg:hidden">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(true)}
+            aria-label="Buka menu navigasi"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-200 dark:hover:bg-neutral-800"
+          >
+            <FiMenu size={20} />
+          </button>
+          <Link
+            href="/drive"
+            prefetch
+            className="min-w-0 rounded-lg px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <CloudODevLogo size="sm" />
+          </Link>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-blue-600 px-3.5 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
-            <FiUpload size={15} />
+            <FiUpload size={14} />
             <span>Upload</span>
           </button>
           <button
@@ -219,22 +305,201 @@ export default function AppShell({
             aria-label={
               theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
             }
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
           >
-            {theme === "dark" ? <FiSun size={18} /> : <FiMoon size={18} />}
+            {theme === "dark" ? <FiSun size={17} /> : <FiMoon size={17} />}
           </button>
           <button
             type="button"
-            onClick={() => signOut({ callbackUrl: "/login" })}
-            aria-label="Keluar akun"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            onClick={() => setProfileMenuOpen((v) => !v)}
+            aria-label="Profil akun Google"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
           >
-            <FiLogOut size={18} />
+            <ProfileAvatar
+              avatarUrl={avatarSrc}
+              name={user.name}
+              email={user.email}
+              sizeClass="h-8 w-8"
+            />
           </button>
         </div>
       </header>
 
-      {/* Full-Width Desktop Shell (Google Drive Architecture) */}
+      {/* Mobile Slide-Out Drawer (Google Drive Mobile Menu) */}
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex bg-black/50 lg:hidden"
+          onClick={() => setMobileDrawerOpen(false)}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-full w-72 max-w-[82vw] flex-col justify-between bg-[#f8fafd] p-4 shadow-2xl dark:bg-[#1b1b1d]"
+          >
+            <div>
+              <div className="mb-4 flex items-center justify-between">
+                <CloudODevLogo size="md" />
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(false)}
+                  aria-label="Tutup menu"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-neutral-200/70 dark:hover:bg-neutral-800"
+                >
+                  <FiX size={18} />
+                </button>
+              </div>
+
+              <div className="mb-4 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-medium text-white"
+                >
+                  <FiUpload size={14} />
+                  <span>Upload File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTriggerNewFolder}
+                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-medium dark:border-neutral-700 dark:bg-[#28292c]"
+                >
+                  <FiFolderPlus size={14} />
+                  <span>Folder Baru</span>
+                </button>
+              </div>
+
+              <nav aria-label="Menu navigasi drawer" className="space-y-1">
+                {navItems.map((item) => {
+                  const active =
+                    pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      prefetch
+                      className={`flex min-h-[44px] items-center justify-between rounded-full px-4 text-sm font-medium ${
+                        active
+                          ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                          : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <Icon size={17} />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.badge > 0 && (
+                        <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                          {item.badge}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </nav>
+
+              <div className="mt-5 px-3 pt-3">
+                <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                  <FiCloud size={14} />
+                  <span>Penyimpanan ({usedPercent}%)</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+                  <div
+                    className="h-full rounded-full bg-blue-600 dark:bg-blue-400"
+                    style={{ width: `${usedPercent}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                  {formatBytes(user.used_bytes)} dari {formatBytes(user.quota_bytes)}
+                </p>
+              </div>
+            </div>
+
+            <div className="border-t border-neutral-200 pt-3 dark:border-neutral-800">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <ProfileAvatar
+                    avatarUrl={avatarSrc}
+                    name={user.name}
+                    email={user.email}
+                    sizeClass="h-9 w-9"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold">
+                      {user.name || user.email}
+                    </p>
+                    <p className="truncate text-[11px] text-neutral-500">
+                      {user.email}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  aria-label="Keluar akun"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                >
+                  <FiLogOut size={16} />
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Profile Popover (Shared on Mobile & Desktop) */}
+      {profileMenuOpen && (
+        <div
+          ref={profileMenuRef}
+          className="fixed right-3 top-14 z-50 w-72 rounded-2xl border border-neutral-200 bg-white p-4 shadow-2xl dark:border-neutral-700 dark:bg-[#28292c] lg:right-5 lg:top-16"
+        >
+          <div className="flex items-center gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-700">
+            <ProfileAvatar
+              avatarUrl={avatarSrc}
+              name={user.name}
+              email={user.email}
+              sizeClass="h-11 w-11"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                {user.name || "Pengguna CloudODev"}
+              </p>
+              <p className="truncate text-xs text-neutral-600 dark:text-neutral-400">
+                {user.email}
+              </p>
+            </div>
+          </div>
+
+          <div className="my-3 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between text-neutral-600 dark:text-neutral-400">
+              <span>Penyimpanan terpakai</span>
+              <span>{usedPercent}%</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-700">
+              <div
+                className="h-full rounded-full bg-blue-600 dark:bg-blue-400"
+                style={{ width: `${usedPercent}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+              {formatBytes(user.used_bytes)} dari {formatBytes(user.quota_bytes)}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:border-neutral-600 dark:bg-[#1e1f20] dark:text-neutral-200 dark:hover:bg-neutral-700"
+          >
+            <FiLogOut size={14} />
+            <span>Keluar dari Akun Google</span>
+          </button>
+        </div>
+      )}
+
+      {/* Full-Width Desktop Shell */}
       <div className="flex min-h-[calc(100vh-57px)] w-full flex-col lg:min-h-screen lg:flex-row">
         {/* Left Navigation Rail */}
         <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:px-3.5 lg:py-3.5">
@@ -242,13 +507,13 @@ export default function AppShell({
             <div className="mb-4 flex h-11 items-center px-2">
               <Link
                 href="/drive"
+                prefetch
                 className="rounded-xl px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 <CloudODevLogo size="md" />
               </Link>
             </div>
 
-            {/* + Baru Google Drive Action Button */}
             <div ref={newMenuRef} className="relative mb-4">
               <button
                 type="button"
@@ -274,14 +539,7 @@ export default function AppShell({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setNewMenuOpen(false);
-                      if (onNewFolder) {
-                        onNewFolder();
-                      } else {
-                        router.push("/drive?newFolder=1");
-                      }
-                    }}
+                    onClick={handleTriggerNewFolder}
                     className="flex min-h-[42px] w-full items-center gap-3 px-4 text-left text-sm text-neutral-800 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-neutral-700/70"
                   >
                     <FiFolderPlus size={16} className="text-neutral-600 dark:text-neutral-300" />
@@ -312,6 +570,7 @@ export default function AppShell({
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch
                     className={`flex min-h-[40px] items-center justify-between rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       active
                         ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
@@ -332,7 +591,6 @@ export default function AppShell({
               })}
             </nav>
 
-            {/* Storage Meter (Google Drive Style) */}
             <div className="mt-5 px-4 pt-3">
               <div className="mb-2 flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
                 <FiCloud size={15} />
@@ -353,9 +611,12 @@ export default function AppShell({
           <div className="border-t border-neutral-200/80 pt-3 dark:border-neutral-800">
             <div className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5">
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white">
-                  {initialLetter}
-                </span>
+                <ProfileAvatar
+                  avatarUrl={avatarSrc}
+                  name={user.name}
+                  email={user.email}
+                  sizeClass="h-8 w-8"
+                />
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold text-neutral-900 dark:text-neutral-100">
                     {user.name || user.email}
@@ -367,7 +628,7 @@ export default function AppShell({
               </div>
               <button
                 type="button"
-                onClick={() => signOut({ callbackUrl: "/login" })}
+                onClick={handleSignOut}
                 title="Keluar akun"
                 aria-label="Keluar akun"
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:bg-neutral-800"
@@ -416,24 +677,27 @@ export default function AppShell({
                 aria-label={
                   theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
                 }
-                title={
-                  theme === "dark" ? "Mode Terang" : "Mode Gelap"
-                }
+                title={theme === "dark" ? "Mode Terang" : "Mode Gelap"}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
               >
                 {theme === "dark" ? <FiSun size={18} /> : <FiMoon size={18} />}
               </button>
-              <div
-                title={`${user.name || user.email} (${user.email})`}
-                className="hidden items-center gap-2 rounded-full border border-neutral-200/90 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-200 xl:flex"
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                aria-label="Profil Google Anda"
+                className="inline-flex items-center gap-2 rounded-full border border-neutral-200/90 bg-white p-1 pr-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-200 dark:hover:bg-neutral-700"
               >
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-[11px] font-semibold text-white">
-                  {initialLetter}
-                </span>
-                <span className="max-w-[140px] truncate">
+                <ProfileAvatar
+                  avatarUrl={avatarSrc}
+                  name={user.name}
+                  email={user.email}
+                  sizeClass="h-8 w-8"
+                />
+                <span className="max-w-[140px] truncate hidden md:inline">
                   {user.name || user.email}
                 </span>
-              </div>
+              </button>
             </div>
           </header>
 
@@ -442,7 +706,7 @@ export default function AppShell({
             className={`min-w-0 flex-1 bg-white dark:bg-[#131314] lg:mb-3.5 lg:mr-3.5 lg:rounded-2xl lg:border lg:border-neutral-200/80 dark:lg:border-neutral-800/90 ${
               noPadding
                 ? "flex flex-col overflow-hidden pb-16 lg:pb-0"
-                : "px-4 py-4 pb-24 lg:px-6 lg:py-5 lg:pb-6"
+                : "px-3.5 py-3.5 pb-24 lg:px-6 lg:py-5 lg:pb-6"
             }`}
           >
             {children}
@@ -463,6 +727,7 @@ export default function AppShell({
             <Link
               key={item.href}
               href={item.href}
+              prefetch
               className={`relative flex min-h-[48px] min-w-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 active
                   ? "text-blue-700 dark:text-blue-400"

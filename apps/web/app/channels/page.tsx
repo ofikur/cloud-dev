@@ -35,6 +35,7 @@ import FileTypeBadge from "@/components/FileTypeBadge";
 import Modal from "@/components/Modal";
 import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
 import { uploadFileViaWeb } from "@/lib/browserUpload";
+import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useCloudSession } from "@/lib/useCloudSession";
 
@@ -48,12 +49,16 @@ function ChannelsContent() {
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
 
-  const [channels, setChannels] = useState<CloudChannelItem[]>([]);
-  const [loadingChannels, setLoadingChannels] = useState(true);
+  const cachedChannels = getCachedData<CloudChannelItem[]>("channels:list");
+  const [channels, setChannels] = useState<CloudChannelItem[]>(cachedChannels ?? []);
+  const [loadingChannels, setLoadingChannels] = useState(!cachedChannels);
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(
-    initialChannelId,
+    initialChannelId ?? cachedChannels?.[0]?.id ?? null,
   );
-  const [posts, setPosts] = useState<CloudChannelPostItem[]>([]);
+  const initialPostsCache = selectedChannelId
+    ? getCachedData<CloudChannelPostItem[]>(`channels:posts:${selectedChannelId}`)
+    : undefined;
+  const [posts, setPosts] = useState<CloudChannelPostItem[]>(initialPostsCache ?? []);
   const [loadingPosts, setLoadingPosts] = useState(false);
   const [channelView, setChannelView] = useState<"chat" | "files">("chat");
   const [searchQuery, setSearchQuery] = useState("");
@@ -95,7 +100,13 @@ function ChannelsContent() {
   }, [initialChannelId]);
 
   const loadChannels = useCallback(async () => {
-    setLoadingChannels(true);
+    const existing = getCachedData<CloudChannelItem[]>("channels:list");
+    if (existing) {
+      setChannels(existing);
+      setLoadingChannels(false);
+    } else {
+      setLoadingChannels(true);
+    }
     try {
       const res = await fetch("/api/channels", { cache: "no-store" });
       const json = await res.json();
@@ -103,15 +114,18 @@ function ChannelsContent() {
         throw new Error(json.message ?? "Gagal memuat daftar channel.");
       }
       const list: CloudChannelItem[] = json.channels ?? [];
+      setCachedData("channels:list", list);
       setChannels(list);
       setSelectedChannelId((prev) => {
         if (prev && list.some((c) => c.id === prev)) return prev;
         return list[0]?.id ?? null;
       });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Gagal memuat channel.",
-      );
+      if (!existing) {
+        setError(
+          err instanceof Error ? err.message : "Gagal memuat channel.",
+        );
+      }
     } finally {
       setLoadingChannels(false);
     }
@@ -119,14 +133,23 @@ function ChannelsContent() {
 
   const loadPosts = useCallback(
     async (channelId: string, silent = false) => {
-      if (!silent) setLoadingPosts(true);
+      const postKey = `channels:posts:${channelId}`;
+      const existingPosts = getCachedData<CloudChannelPostItem[]>(postKey);
+      if (existingPosts && !silent) {
+        setPosts(existingPosts);
+        setLoadingPosts(false);
+      } else if (!silent) {
+        setLoadingPosts(true);
+      }
       try {
         const res = await fetch(`/api/channels/${channelId}/posts`, {
           cache: "no-store",
         });
         const json = await res.json();
         if (res.ok) {
-          setPosts(json.posts ?? []);
+          const rows: CloudChannelPostItem[] = json.posts ?? [];
+          setCachedData(postKey, rows);
+          setPosts(rows);
         }
       } finally {
         if (!silent) setLoadingPosts(false);
@@ -789,107 +812,100 @@ function ChannelsContent() {
                   <div ref={bottomAnchorRef} />
                 </div>
               ) : (
-                /* Channel Shared File Browser Table View */
-                <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+                /* Channel Shared File Browser Grid View (Zero-Overflow on Mobile) */
+                <div className="flex-1 overflow-y-auto p-3.5 sm:p-6">
                   {filteredPosts.length === 0 ? (
                     <p className="py-10 text-center text-sm text-neutral-500">
                       Belum ada file yang dibagikan di channel ini.
                     </p>
                   ) : (
-                    <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800">
-                      <table className="w-full border-collapse text-left">
-                        <thead>
-                          <tr className="border-b border-neutral-200 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                            <th className="py-2.5 pl-4 pr-3">Nama File</th>
-                            <th className="hidden py-2.5 px-3 sm:table-cell">Pengirim</th>
-                            <th className="hidden py-2.5 px-3 md:table-cell">Waktu</th>
-                            <th className="hidden py-2.5 px-3 lg:table-cell">Ukuran</th>
-                            <th className="py-2.5 pl-3 pr-4 text-right">Aksi</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
-                          {filteredPosts.map((post) => {
-                            const saved = savedPostIds.includes(post.id);
-                            return (
-                              <tr
-                                key={post.id}
-                                className="hover:bg-[#f0f4f9]/70 dark:hover:bg-[#1e1f20]"
-                              >
-                                <td className="py-2.5 pl-4 pr-3">
-                                  <div className="flex min-w-0 items-center gap-2.5">
-                                    <FileTypeBadge
-                                      name={post.file_name || "file"}
-                                      mimeType={
-                                        post.mime_type || "application/octet-stream"
-                                      }
-                                      mediaKind={post.media_kind || "other"}
-                                    />
-                                    <div className="min-w-0">
-                                      <p className="truncate text-sm font-medium">
-                                        {post.file_name}
-                                      </p>
-                                      {post.message && (
-                                        <p className="truncate text-xs text-neutral-500">
-                                          {post.message}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="hidden py-2.5 px-3 text-xs text-neutral-600 dark:text-neutral-400 sm:table-cell">
-                                  {post.sender?.name || post.sender?.email}
-                                </td>
-                                <td className="hidden py-2.5 px-3 text-xs text-neutral-600 dark:text-neutral-400 md:table-cell">
-                                  {formatDateTime(post.created_at)}
-                                </td>
-                                <td className="hidden py-2.5 px-3 text-xs text-neutral-600 dark:text-neutral-400 lg:table-cell">
-                                  {formatBytes(Number(post.size_bytes ?? 0))}
-                                </td>
-                                <td className="py-2 pl-2 pr-4 text-right">
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPreviewTarget({
-                                          id: post.id,
-                                          name: post.file_name || "file",
-                                          mime_type:
-                                            post.mime_type || "application/octet-stream",
-                                          media_kind: post.media_kind || "other",
-                                          size_bytes: Number(post.size_bytes ?? 0),
-                                          source: "channel",
-                                          channelId: activeChannel.id,
-                                        })
-                                      }
-                                      className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-neutral-200/70 dark:hover:bg-neutral-700"
-                                      aria-label={`Pratinjau ${post.file_name}`}
-                                    >
-                                      <FiEye size={15} />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleDownloadPost(post.id)}
-                                      className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-neutral-200/70 dark:hover:bg-neutral-700"
-                                      aria-label={`Download ${post.file_name}`}
-                                    >
-                                      <FiDownload size={15} />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={saved}
-                                      onClick={() => void handleSaveToDrive(post.id)}
-                                      className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-blue-50 px-3 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-60 dark:bg-blue-950/60 dark:text-blue-300"
-                                    >
-                                      {saved ? <FiCheck size={13} /> : <FiBookmark size={13} />}
-                                      <span>{saved ? "Tersimpan" : "Simpan"}</span>
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                    <div className="rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-[#131314]">
+                      <div className="hidden border-b border-neutral-200 px-4 py-2.5 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:text-neutral-400 md:grid md:grid-cols-[minmax(0,1fr)_140px_140px_80px_170px] md:items-center md:gap-3">
+                        <span>Nama File</span>
+                        <span>Pengirim</span>
+                        <span>Waktu</span>
+                        <span>Ukuran</span>
+                        <span className="text-right">Aksi</span>
+                      </div>
+                      <div className="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
+                        {filteredPosts.map((post) => {
+                          const saved = savedPostIds.includes(post.id);
+                          return (
+                            <div
+                              key={post.id}
+                              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2.5 hover:bg-[#f0f4f9]/70 dark:hover:bg-[#1e1f20] md:grid-cols-[minmax(0,1fr)_140px_140px_80px_170px] md:gap-3 md:px-4"
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <FileTypeBadge
+                                  name={post.file_name || "file"}
+                                  mimeType={
+                                    post.mime_type || "application/octet-stream"
+                                  }
+                                  mediaKind={post.media_kind || "other"}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-medium">
+                                    {post.file_name}
+                                  </p>
+                                  <p className="truncate text-xs text-neutral-500">
+                                    {post.message ||
+                                      `${post.sender?.name || post.sender?.email || ""} · ${formatBytes(Number(post.size_bytes ?? 0))}`}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="hidden truncate text-xs text-neutral-600 dark:text-neutral-400 md:block">
+                                {post.sender?.name || post.sender?.email}
+                              </span>
+                              <span className="hidden truncate text-xs text-neutral-600 dark:text-neutral-400 md:block">
+                                {formatDateTime(post.created_at)}
+                              </span>
+                              <span className="hidden truncate text-xs text-neutral-600 dark:text-neutral-400 md:block">
+                                {formatBytes(Number(post.size_bytes ?? 0))}
+                              </span>
+                              <div className="flex shrink-0 items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewTarget({
+                                      id: post.id,
+                                      name: post.file_name || "file",
+                                      mime_type:
+                                        post.mime_type || "application/octet-stream",
+                                      media_kind: post.media_kind || "other",
+                                      size_bytes: Number(post.size_bytes ?? 0),
+                                      source: "channel",
+                                      channelId: activeChannel.id,
+                                    })
+                                  }
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-neutral-200/70 dark:hover:bg-neutral-700"
+                                  aria-label={`Pratinjau ${post.file_name}`}
+                                >
+                                  <FiEye size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDownloadPost(post.id)}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-neutral-200/70 dark:hover:bg-neutral-700"
+                                  aria-label={`Download ${post.file_name}`}
+                                >
+                                  <FiDownload size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={saved}
+                                  onClick={() => void handleSaveToDrive(post.id)}
+                                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-blue-50 px-2.5 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-60 dark:bg-blue-950/60 dark:text-blue-300"
+                                >
+                                  {saved ? <FiCheck size={13} /> : <FiBookmark size={13} />}
+                                  <span className="hidden sm:inline">
+                                    {saved ? "Tersimpan" : "Simpan"}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

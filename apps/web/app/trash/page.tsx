@@ -6,12 +6,14 @@ import { CloudFileItem, FolderItem, TRASH_RETENTION_DAYS } from "@ofikur-cloud/s
 
 import AppShell from "@/components/AppShell";
 import Modal from "@/components/Modal";
+import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
 export default function TrashPage() {
-  const [folders, setFolders] = useState<FolderItem[]>([]);
-  const [files, setFiles] = useState<CloudFileItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialTrash = getCachedData<{ folders: FolderItem[]; files: CloudFileItem[] }>("trash:all");
+  const [folders, setFolders] = useState<FolderItem[]>(initialTrash?.folders ?? []);
+  const [files, setFiles] = useState<CloudFileItem[]>(initialTrash?.files ?? []);
+  const [loading, setLoading] = useState(!initialTrash);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmPurge, setConfirmPurge] = useState<{
@@ -21,7 +23,14 @@ export default function TrashPage() {
   } | null>(null);
 
   const loadTrash = useCallback(async () => {
-    setLoading(true);
+    const existing = getCachedData<{ folders: FolderItem[]; files: CloudFileItem[] }>("trash:all");
+    if (existing) {
+      setFolders(existing.folders);
+      setFiles(existing.files);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [folderRes, fileRes] = await Promise.all([
@@ -37,10 +46,17 @@ export default function TrashPage() {
           folderJson.message ?? fileJson.message ?? "Gagal memuat sampah.",
         );
       }
-      setFolders(folderJson.folders ?? []);
-      setFiles(fileJson.files ?? []);
+      const nextTrash = {
+        folders: folderJson.folders ?? [],
+        files: fileJson.files ?? [],
+      };
+      setCachedData("trash:all", nextTrash);
+      setFolders(nextTrash.folders);
+      setFiles(nextTrash.files);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memuat sampah.");
+      if (!existing) {
+        setError(err instanceof Error ? err.message : "Gagal memuat sampah.");
+      }
     } finally {
       setLoading(false);
     }

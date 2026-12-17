@@ -72,16 +72,22 @@ export async function resolveCloudUserByEmail(params: {
   }
 
   if (existing) {
-    // Sync avatar/name lightly if missing
-    if ((!existing.name && params.name) || (!existing.avatar_url && params.avatarUrl)) {
+    const nextName = params.name?.trim() || existing.name;
+    const nextAvatar = params.avatarUrl?.trim() || existing.avatar_url;
+    if (nextName !== existing.name || nextAvatar !== existing.avatar_url) {
       await supabase
         .from("cloud_users")
         .update({
-          name: existing.name ?? params.name ?? null,
-          avatar_url: existing.avatar_url ?? params.avatarUrl ?? null,
+          name: nextName ?? null,
+          avatar_url: nextAvatar ?? null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", existing.id);
+      return {
+        ...existing,
+        name: nextName ?? null,
+        avatar_url: nextAvatar ?? null,
+      };
     }
     return existing;
   }

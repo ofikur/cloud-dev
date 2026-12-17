@@ -15,6 +15,7 @@ import AppShell from "@/components/AppShell";
 import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import { uploadFileViaWeb } from "@/lib/browserUpload";
+import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
 interface TransferUserSummary {
@@ -41,8 +42,9 @@ interface TransferItem {
 export default function TransfersPage() {
   const quickInputRef = useRef<HTMLInputElement | null>(null);
   const [box, setBox] = useState<"inbox" | "sent">("inbox");
-  const [transfers, setTransfers] = useState<TransferItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialTransfers = getCachedData<TransferItem[]>("transfers:inbox");
+  const [transfers, setTransfers] = useState<TransferItem[]>(initialTransfers ?? []);
+  const [loading, setLoading] = useState(!initialTransfers);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [quickUploading, setQuickUploading] = useState(false);
@@ -53,7 +55,14 @@ export default function TransfersPage() {
   );
 
   const loadTransfers = useCallback(async () => {
-    setLoading(true);
+    const key = `transfers:${box}`;
+    const existing = getCachedData<TransferItem[]>(key);
+    if (existing) {
+      setTransfers(existing);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await fetch(`/api/transfers?box=${box}`, {
@@ -63,9 +72,13 @@ export default function TransfersPage() {
       if (!res.ok) {
         throw new Error(json.message ?? "Gagal memuat daftar kiriman.");
       }
-      setTransfers(json.transfers ?? []);
+      const list: TransferItem[] = json.transfers ?? [];
+      setCachedData(key, list);
+      setTransfers(list);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memuat kiriman.");
+      if (!existing) {
+        setError(err instanceof Error ? err.message : "Gagal memuat kiriman.");
+      }
     } finally {
       setLoading(false);
     }

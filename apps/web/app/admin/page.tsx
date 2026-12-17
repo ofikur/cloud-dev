@@ -6,14 +6,16 @@ import { FiCheck, FiCopy, FiPlus, FiTrash2 } from "react-icons/fi";
 import { CloudUser, InviteRecord } from "@ofikur-cloud/shared";
 
 import AppShell from "@/components/AppShell";
+import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useCloudSession } from "@/lib/useCloudSession";
 
 export default function AdminPage() {
   const { user } = useCloudSession();
-  const [invites, setInvites] = useState<InviteRecord[]>([]);
-  const [members, setMembers] = useState<CloudUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialAdmin = getCachedData<{ invites: InviteRecord[]; members: CloudUser[] }>("admin:all");
+  const [invites, setInvites] = useState<InviteRecord[]>(initialAdmin?.invites ?? []);
+  const [members, setMembers] = useState<CloudUser[]>(initialAdmin?.members ?? []);
+  const [loading, setLoading] = useState(!initialAdmin);
   const [error, setError] = useState<string | null>(null);
 
   const [allowedEmail, setAllowedEmail] = useState("");
@@ -24,7 +26,14 @@ export default function AdminPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const loadAdminData = useCallback(async () => {
-    setLoading(true);
+    const existing = getCachedData<{ invites: InviteRecord[]; members: CloudUser[] }>("admin:all");
+    if (existing) {
+      setInvites(existing.invites);
+      setMembers(existing.members);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await fetch("/api/invites", { cache: "no-store" });
@@ -32,10 +41,17 @@ export default function AdminPage() {
       if (!res.ok) {
         throw new Error(json.message ?? "Gagal memuat data admin.");
       }
-      setInvites(json.invites ?? []);
-      setMembers(json.users ?? []);
+      const nextAdmin = {
+        invites: json.invites ?? [],
+        members: json.users ?? [],
+      };
+      setCachedData("admin:all", nextAdmin);
+      setInvites(nextAdmin.invites);
+      setMembers(nextAdmin.members);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memuat data.");
+      if (!existing) {
+        setError(err instanceof Error ? err.message : "Gagal memuat data.");
+      }
     } finally {
       setLoading(false);
     }

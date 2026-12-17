@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
+import { create } from "zustand";
 import { CloudUser } from "@ofikur-cloud/shared";
 
 interface MeResponse {
@@ -15,31 +16,84 @@ interface MeResponse {
   pendingTransfers?: number;
 }
 
-export function useCloudSession() {
-  const [data, setData] = useState<MeResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+interface CloudSessionStore {
+  data: MeResponse | null;
+  initialized: boolean;
+  loading: boolean;
+  error: string | null;
+  fetchSession: (force?: boolean) => Promise<void>;
+  resetSession: () => void;
+}
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/me", { cache: "no-store" });
-      if (!res.ok) {
-        throw new Error("Gagal memeriksa sesi pengguna.");
-      }
-      const json = (await res.json()) as MeResponse;
-      setData(json);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
-    } finally {
-      setLoading(false);
+let inFlightPromise: Promise<void> | null = null;
+let lastFetchedAt = 0;
+
+export const useCloudSessionStore = create<CloudSessionStore>((set, get) => ({
+  data: null,
+  initialized: false,
+  loading: true,
+  error: null,
+  fetchSession: async (force = false) => {
+    const now = Date.now();
+    const { initialized } = get();
+    if (!force && initialized && now - lastFetchedAt < 10_000) {
+      return;
     }
-  }, []);
+    if (inFlightPromise) {
+      return inFlightPromise;
+    }
+
+    // Only show blocking loading spinner on the very first uninitialized load
+    if (!initialized) {
+      set({ loading: true, error: null });
+    }
+
+    inFlightPromise = (async () => {
+      try {
+        const res = await fetch("/api/me", { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error("Gagal memeriksa sesi pengguna.");
+        }
+        const json = (await res.json()) as MeResponse;
+        lastFetchedAt = Date.now();
+        set({
+          data: json,
+          initialized: true,
+          loading: false,
+          error: null,
+        });
+      } catch (err) {
+        set({
+          loading: false,
+          error: !get().initialized
+            ? err instanceof Error
+              ? err.message
+              : "Terjadi kesalahan."
+            : null,
+        });
+      } finally {
+        inFlightPromise = null;
+      }
+    })();
+
+    return inFlightPromise;
+  },
+  resetSession: () => {
+    lastFetchedAt = 0;
+    set({ data: null, initialized: false, loading: true, error: null });
+  },
+}));
+
+export function useCloudSession() {
+  const { data, loading, error, fetchSession } = useCloudSessionStore();
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    void fetchSession(false);
+  }, [fetchSession]);
+
+  const refresh = useCallback(() => {
+    return fetchSession(true);
+  }, [fetchSession]);
 
   return {
     loading,

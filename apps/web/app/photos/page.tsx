@@ -9,6 +9,7 @@ import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
 import SendToChannelModal from "@/components/SendToChannelModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import ShareLinkModal from "@/components/ShareLinkModal";
+import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatMonthHeading } from "@/lib/format";
 import { useUploadStore } from "@/lib/uploadStore";
 
@@ -19,8 +20,9 @@ interface PhotoRow extends CloudFileItem {
 export default function PhotosPage() {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const { enqueueFiles, revision } = useUploadStore();
-  const [photos, setPhotos] = useState<PhotoRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedPhotos = getCachedData<PhotoRow[]>("photos:all");
+  const [photos, setPhotos] = useState<PhotoRow[]>(cachedPhotos ?? []);
+  const [loading, setLoading] = useState(!cachedPhotos);
   const [error, setError] = useState<string | null>(null);
 
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
@@ -29,7 +31,13 @@ export default function PhotosPage() {
   const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
 
   const loadPhotos = useCallback(async () => {
-    setLoading(true);
+    const existing = getCachedData<PhotoRow[]>("photos:all");
+    if (existing) {
+      setPhotos(existing);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await fetch("/api/files?mediaKind=photo", { cache: "no-store" });
@@ -37,9 +45,13 @@ export default function PhotosPage() {
       if (!res.ok) {
         throw new Error(json.message ?? "Gagal memuat galeri foto.");
       }
-      setPhotos(json.files ?? []);
+      const rows: PhotoRow[] = json.files ?? [];
+      setCachedData("photos:all", rows);
+      setPhotos(rows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memuat galeri.");
+      if (!existing) {
+        setError(err instanceof Error ? err.message : "Gagal memuat galeri.");
+      }
     } finally {
       setLoading(false);
     }
