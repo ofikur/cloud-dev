@@ -28,8 +28,10 @@ import {
 
 import AppShell from "@/components/AppShell";
 import Modal from "@/components/Modal";
+import { copyToClipboardWithToast, mutateWithToast } from "@/lib/clientActions";
 import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatDateTime } from "@/lib/format";
+import { toast } from "@/lib/toastStore";
 import { useCloudSession } from "@/lib/useCloudSession";
 
 interface ActiveShareSummary {
@@ -204,9 +206,17 @@ export default function AdminPage() {
       if (!res.ok) {
         throw new Error(json.message ?? "Gagal memproses permintaan.");
       }
+      toast.success(
+        action === "approve"
+          ? "Permintaan akses disetujui (ACC)."
+          : "Permintaan akses ditolak.",
+      );
       await Promise.all([loadAdminData(), refreshSession()]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memproses permintaan.");
+      const msg =
+        err instanceof Error ? err.message : "Gagal memproses permintaan.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -228,11 +238,16 @@ export default function AdminPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message ?? "Gagal membanned akun.");
+      const targetEmail = banModalUser.email;
       setBanModalUser(null);
       setBanReason("");
+      toast.success(`Akun ${targetEmail} berhasil dibekukan (ban).`);
       await loadAdminData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal membanned akun.");
+      const msg =
+        err instanceof Error ? err.message : "Gagal membanned akun.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -241,12 +256,17 @@ export default function AdminPage() {
   const handleUnbanMember = async (member: CloudUser) => {
     setBusyId(member.id);
     try {
-      const res = await fetch(`/api/admin/users/${member.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive: true }),
-      });
-      if (res.ok) {
+      const { ok } = await mutateWithToast(
+        `/api/admin/users/${member.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isActive: true }),
+        },
+        `Akses akun ${member.email} berhasil dipulihkan.`,
+        "Gagal memulihkan akses akun.",
+      );
+      if (ok) {
         await loadAdminData();
       }
     } finally {
@@ -262,12 +282,23 @@ export default function AdminPage() {
   ) => {
     setBusyId(reportId);
     try {
-      const res = await fetch(`/api/admin/reports/${reportId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, banUser, blockHash }),
-      });
-      if (res.ok) {
+      const successMsg =
+        action === "takedown"
+          ? banUser
+            ? "Konten dihapus, hash diblokir, dan akun dibekukan."
+            : "Konten dihapus & hash diblokir."
+          : "Laporan ditandai diabaikan.";
+      const { ok } = await mutateWithToast(
+        `/api/admin/reports/${reportId}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, banUser, blockHash }),
+        },
+        successMsg,
+        "Gagal memproses laporan moderasi.",
+      );
+      if (ok) {
         await Promise.all([loadAdminData(), refreshSession()]);
       }
     } finally {
@@ -283,12 +314,25 @@ export default function AdminPage() {
   ) => {
     setBusyId(targetId);
     try {
-      const res = await fetch("/api/admin/reports", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, targetId, isSensitive, blockHash }),
-      });
-      if (res.ok) {
+      const successMsg =
+        action === "revoke_share"
+          ? "Link berbagi publik dicabut."
+          : action === "delete_channel_post"
+            ? "Kiriman channel dihapus & hash diblokir."
+            : isSensitive
+              ? "Blur sensitif diaktifkan."
+              : "Blur sensitif dilepas.";
+      const { ok } = await mutateWithToast(
+        "/api/admin/reports",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, targetId, isSensitive, blockHash }),
+        },
+        successMsg,
+        "Gagal melakukan moderasi.",
+      );
+      if (ok) {
         await loadAdminData();
       }
     } finally {
@@ -317,11 +361,13 @@ export default function AdminPage() {
       }
       setNewHashInput("");
       setNewHashReason("");
+      toast.success("SHA-256 hash ditambahkan ke daftar blokir.");
       await loadAdminData();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Gagal menambahkan hash blokir.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Gagal menambahkan hash blokir.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -330,12 +376,17 @@ export default function AdminPage() {
   const handleUnblockHash = async (sha256Hash: string) => {
     setBusyId(sha256Hash);
     try {
-      const res = await fetch("/api/admin/reports", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "unblock_hash", sha256Hash }),
-      });
-      if (res.ok) {
+      const { ok } = await mutateWithToast(
+        "/api/admin/reports",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "unblock_hash", sha256Hash }),
+        },
+        "Blokir hash dibuka.",
+        "Gagal membuka blokir hash.",
+      );
+      if (ok) {
         await loadAdminData();
       }
     } finally {
@@ -364,26 +415,40 @@ export default function AdminPage() {
       }
       setAllowedEmail("");
       setNote("");
+      toast.success("Link undangan berhasil dibuat.");
       await loadAdminData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal membuat undangan.");
+      const msg =
+        err instanceof Error ? err.message : "Gagal membuat undangan.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setCreating(false);
     }
   };
 
   const handleDeleteInvite = async (id: string) => {
-    const res = await fetch(`/api/invites/${id}`, { method: "DELETE" });
-    if (res.ok) {
+    const { ok } = await mutateWithToast(
+      `/api/invites/${id}`,
+      { method: "DELETE" },
+      "Undangan dihapus.",
+      "Gagal menghapus undangan.",
+    );
+    if (ok) {
       setInvites((prev) => prev.filter((item) => item.id !== id));
     }
   };
 
   const handleCopyInviteUrl = async (invite: InviteRecord) => {
     const url = `${window.location.origin}/invite/${invite.code}`;
-    await navigator.clipboard.writeText(url);
-    setCopiedId(invite.id);
-    setTimeout(() => setCopiedId(null), 1800);
+    const copied = await copyToClipboardWithToast(
+      url,
+      "Link undangan disalin ke clipboard.",
+    );
+    if (copied) {
+      setCopiedId(invite.id);
+      setTimeout(() => setCopiedId(null), 1800);
+    }
   };
 
   const pendingRequestsCount = requests.filter((r) => r.status === "pending").length;

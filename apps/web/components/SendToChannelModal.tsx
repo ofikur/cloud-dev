@@ -6,6 +6,7 @@ import { FiCheck, FiHash, FiPlusCircle, FiSend } from "react-icons/fi";
 import { CloudChannelItem } from "@ofikur-cloud/shared";
 
 import Modal from "./Modal";
+import { toast } from "@/lib/toastStore";
 
 interface SendToChannelModalProps {
   file: { id: string; name: string } | null;
@@ -84,6 +85,7 @@ export default function SendToChannelModal({
         throw new Error(json.message ?? "Gagal mengirim file ke channel.");
       }
       setSentDone(true);
+      toast.success(`File "${file.name}" berhasil dikirim ke channel.`);
       onSent?.(selectedChannelId);
     } catch (err) {
       setError(

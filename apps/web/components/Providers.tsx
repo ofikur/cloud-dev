@@ -3,6 +3,8 @@
 import { SessionProvider } from "next-auth/react";
 import { createContext, useContext, useEffect, useState } from "react";
 
+import ToastViewport from "@/components/ToastViewport";
+
 type ThemeMode = "light" | "dark";
 
 interface ThemeContextValue {
@@ -46,6 +48,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     <SessionProvider>
       <ThemeContext.Provider value={{ theme, toggleTheme }}>
         {children}
+        <ToastViewport />
       </ThemeContext.Provider>
     </SessionProvider>
   );

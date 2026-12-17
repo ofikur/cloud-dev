@@ -5,6 +5,7 @@ import { FiCheck, FiFlag } from "react-icons/fi";
 import { ReportCategory } from "@ofikur-cloud/shared";
 
 import Modal from "./Modal";
+import { toast } from "@/lib/toastStore";
 
 export interface ReportTarget {
   targetType: "channel_post" | "transfer" | "share_link";
@@ -70,6 +71,7 @@ export default function ReportContentModal({
         throw new Error(json.message ?? "Gagal mengirim laporan.");
       }
       setDone(true);
+      toast.success("Laporan konten berhasil dikirim ke admin.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengirim laporan.");
     } finally {

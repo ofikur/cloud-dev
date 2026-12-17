@@ -18,12 +18,16 @@ export async function GET(
   const check = await requireChannelMembership({
     channelId: context.params.id,
     userId: auth.user.id,
+    userRole: auth.user.role,
+    allowGlobalAdmin: true,
   });
   if (!check.ok) return check.response;
 
   const supabase = getSupabaseAdmin();
   const canManage =
-    check.membership.role === "owner" || check.membership.role === "admin";
+    check.membership.role === "owner" ||
+    check.membership.role === "admin" ||
+    auth.user.role === "admin";
 
   const [{ data: members }, { data: invites }] = await Promise.all([
     supabase
@@ -65,6 +69,8 @@ export async function PATCH(
     channelId: context.params.id,
     userId: auth.user.id,
     requiredRoles: ["owner", "admin"],
+    userRole: auth.user.role,
+    allowGlobalAdmin: true,
   });
   if (!check.ok) return check.response;
 
@@ -130,7 +136,9 @@ export async function DELETE(
   const check = await requireChannelMembership({
     channelId: context.params.id,
     userId: auth.user.id,
-    requiredRoles: ["owner"],
+    requiredRoles: ["owner", "admin"],
+    userRole: auth.user.role,
+    allowGlobalAdmin: true,
   });
   if (!check.ok) return check.response;
 

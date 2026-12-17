@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { FiCheck, FiSend } from "react-icons/fi";
 
 import Modal from "./Modal";
+import { toast } from "@/lib/toastStore";
 
 interface LookupUser {
   id: string;
@@ -85,6 +86,7 @@ export default function SendTransferModal({
         throw new Error(json.message ?? "Gagal mengirim file.");
       }
       setSentDone(true);
+      toast.success(`File "${file.name}" berhasil dikirim ke user.`);
       onSent?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengirim file.");

@@ -20,27 +20,58 @@ export async function GET() {
   );
 
   const supabase = getSupabaseAdmin();
-  const { data: memberships, error: memErr } = await supabase
-    .from("cloud_channel_members")
-    .select("channel_id, role, joined_at, channel:cloud_channels(*)")
-    .eq("user_id", auth.user.id)
-    .order("joined_at", { ascending: false })
-    .returns<
-      Array<{
-        channel_id: string;
-        role: "owner" | "admin" | "member";
-        joined_at: string;
-        channel: ChannelRow | null;
-      }>
-    >();
+  const [{ data: memberships, error: memErr }, { data: allChannels, error: chErr }] =
+    await Promise.all([
+      supabase
+        .from("cloud_channel_members")
+        .select("channel_id, role, joined_at, channel:cloud_channels(*)")
+        .eq("user_id", auth.user.id)
+        .order("joined_at", { ascending: false })
+        .returns<
+          Array<{
+            channel_id: string;
+            role: "owner" | "admin" | "member";
+            joined_at: string;
+            channel: ChannelRow | null;
+          }>
+        >(),
+      auth.user.role === "admin"
+        ? supabase
+            .from("cloud_channels")
+            .select("*")
+            .order("updated_at", { ascending: false })
+            .limit(200)
+            .returns<ChannelRow[]>()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
 
-  if (memErr) {
-    return NextResponse.json({ message: memErr.message }, { status: 500 });
+  if (memErr || chErr) {
+    return NextResponse.json(
+      { message: memErr?.message ?? chErr?.message ?? "Gagal memuat channel." },
+      { status: 500 },
+    );
   }
 
-  const validChannels = (memberships ?? []).filter(
-    (m): m is typeof m & { channel: ChannelRow } => Boolean(m.channel),
-  );
+  const membershipMap = new Map<
+    string,
+    { role: "owner" | "admin" | "member"; channel: ChannelRow }
+  >();
+  for (const m of memberships ?? []) {
+    if (m.channel) {
+      membershipMap.set(m.channel.id, { role: m.role, channel: m.channel });
+    }
+  }
+
+  // Allow global CloudODev administrators to see and manage all channels
+  if (auth.user.role === "admin" && allChannels) {
+    for (const ch of allChannels) {
+      if (!membershipMap.has(ch.id)) {
+        membershipMap.set(ch.id, { role: "admin", channel: ch });
+      }
+    }
+  }
+
+  const validChannels = Array.from(membershipMap.values());
 
   if (validChannels.length === 0) {
     return NextResponse.json({ channels: [] });

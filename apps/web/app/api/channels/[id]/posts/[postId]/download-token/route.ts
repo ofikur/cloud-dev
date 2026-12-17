@@ -17,6 +17,8 @@ export async function GET(
   const check = await requireChannelMembership({
     channelId: context.params.id,
     userId: auth.user.id,
+    userRole: auth.user.role,
+    allowGlobalAdmin: true,
   });
   if (!check.ok) return check.response;
 

@@ -6,8 +6,10 @@ import { CloudFileItem, FolderItem, TRASH_RETENTION_DAYS } from "@ofikur-cloud/s
 
 import AppShell from "@/components/AppShell";
 import Modal from "@/components/Modal";
+import { mutateWithToast } from "@/lib/clientActions";
 import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatDateTime } from "@/lib/format";
+import { useCloudSessionStore } from "@/lib/useCloudSession";
 
 export default function TrashPage() {
   const initialTrash = getCachedData<{ folders: FolderItem[]; files: CloudFileItem[] }>("trash:all");
@@ -69,13 +71,22 @@ export default function TrashPage() {
   const handleRestore = async (kind: "file" | "folder", id: string) => {
     setBusyId(id);
     try {
+      const targetName =
+        kind === "folder"
+          ? folders.find((f) => f.id === id)?.name
+          : files.find((f) => f.id === id)?.name;
       const url = kind === "folder" ? `/api/folders/${id}` : `/api/files/${id}`;
-      const res = await fetch(url, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isTrashed: false }),
-      });
-      if (res.ok) {
+      const { ok } = await mutateWithToast(
+        url,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isTrashed: false }),
+        },
+        `${kind === "folder" ? "Folder" : "File"} ${targetName ? `"${targetName}" ` : ""}berhasil dipulihkan.`,
+        `Gagal memulihkan ${kind === "folder" ? "folder" : "file"}.`,
+      );
+      if (ok) {
         await loadTrash();
       }
     } finally {
@@ -91,10 +102,16 @@ export default function TrashPage() {
         confirmPurge.kind === "folder"
           ? `/api/folders/${confirmPurge.id}`
           : `/api/files/${confirmPurge.id}`;
-      const res = await fetch(url, { method: "DELETE" });
-      if (res.ok) {
+      const { ok } = await mutateWithToast(
+        url,
+        { method: "DELETE" },
+        `${confirmPurge.kind === "folder" ? "Folder" : "File"} "${confirmPurge.name}" dihapus permanen.`,
+        "Gagal menghapus permanen.",
+      );
+      if (ok) {
         setConfirmPurge(null);
         await loadTrash();
+        void useCloudSessionStore.getState().fetchSession(true);
       }
     } finally {
       setBusyId(null);

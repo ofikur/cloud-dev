@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { FiCheck, FiCopy, FiLink, FiTrash2 } from "react-icons/fi";
 
 import Modal from "./Modal";
+import { copyToClipboardWithToast, mutateWithToast } from "@/lib/clientActions";
 import { formatDateTime } from "@/lib/format";
+import { toast } from "@/lib/toastStore";
 
 interface ShareRow {
   id: string;
@@ -80,6 +82,7 @@ export default function ShareLinkModal({ file, onClose }: ShareLinkModalProps) {
         throw new Error(json.message ?? "Gagal membuat link berbagi.");
       }
       setPassword("");
+      toast.success("Link berbagi berhasil dibuat.");
       await loadShares();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal membuat link.");
@@ -89,17 +92,27 @@ export default function ShareLinkModal({ file, onClose }: ShareLinkModalProps) {
   };
 
   const handleRevoke = async (id: string) => {
-    const res = await fetch(`/api/shares/${id}`, { method: "DELETE" });
-    if (res.ok) {
+    const { ok } = await mutateWithToast(
+      `/api/shares/${id}`,
+      { method: "DELETE" },
+      "Link berbagi berhasil dicabut.",
+      "Gagal mencabut link berbagi.",
+    );
+    if (ok) {
       setShares((prev) => prev.filter((item) => item.id !== id));
     }
   };
 
   const handleCopy = async (slug: string) => {
     const url = `${window.location.origin}/s/${slug}`;
-    await navigator.clipboard.writeText(url);
-    setCopiedSlug(slug);
-    setTimeout(() => setCopiedSlug(null), 1800);
+    const copied = await copyToClipboardWithToast(
+      url,
+      "Link berbagi disalin ke clipboard.",
+    );
+    if (copied) {
+      setCopiedSlug(slug);
+      setTimeout(() => setCopiedSlug(null), 1800);
+    }
   };
 
   return (

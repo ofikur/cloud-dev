@@ -36,13 +36,15 @@ export async function requireChannelMembership(params: {
   channelId: string;
   userId: string;
   requiredRoles?: ChannelMemberRole[];
+  userRole?: "admin" | "member";
+  allowGlobalAdmin?: boolean;
 }): Promise<
   | { ok: true; channel: ChannelRow; membership: ChannelMembership }
   | { ok: false; response: NextResponse }
 > {
   const supabase = getSupabaseAdmin();
 
-  const [{ data: channel }, { data: membership }] = await Promise.all([
+  const [{ data: channel }, { data: existingMembership }] = await Promise.all([
     supabase
       .from("cloud_channels")
       .select("*")
@@ -56,7 +58,11 @@ export async function requireChannelMembership(params: {
       .maybeSingle<ChannelMembership>(),
   ]);
 
-  if (!channel || !membership) {
+  const isGlobalAdmin = Boolean(
+    params.allowGlobalAdmin && params.userRole === "admin",
+  );
+
+  if (!channel || (!existingMembership && !isGlobalAdmin)) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -66,10 +72,19 @@ export async function requireChannelMembership(params: {
     };
   }
 
-  if (
-    params.requiredRoles &&
-    !params.requiredRoles.includes(membership.role)
-  ) {
+  const membership: ChannelMembership = existingMembership ?? {
+    id: "global-admin",
+    channel_id: channel.id,
+    user_id: params.userId,
+    role: "admin",
+  };
+
+  const hasRole =
+    !params.requiredRoles ||
+    params.requiredRoles.includes(membership.role) ||
+    isGlobalAdmin;
+
+  if (!hasRole) {
     return {
       ok: false,
       response: NextResponse.json(

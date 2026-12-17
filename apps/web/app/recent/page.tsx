@@ -13,6 +13,10 @@ import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
 import SendToChannelModal from "@/components/SendToChannelModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import ShareLinkModal from "@/components/ShareLinkModal";
+import {
+  downloadFromTokenEndpoint,
+  mutateWithToast,
+} from "@/lib/clientActions";
 import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { useUploadStore } from "@/lib/uploadStore";
 
@@ -98,25 +102,31 @@ function RecentContent() {
   );
 
   const handleDownload = async (fileId: string) => {
-    const res = await fetch(`/api/files/${fileId}/download-token`, {
-      cache: "no-store",
-    });
-    const json = await res.json();
-    if (res.ok && json.url) {
-      window.location.assign(json.url);
-    }
+    const name = files.find((f) => f.id === fileId)?.name;
+    await downloadFromTokenEndpoint(
+      `/api/files/${fileId}/download-token`,
+      name ? `Mengunduh "${name}"...` : "Mengunduh file...",
+    );
   };
 
   const handleToggleStar = async (file: DriveFileRow) => {
-    const res = await fetch(`/api/files/${file.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isStarred: !file.is_starred }),
-    });
-    if (res.ok) {
+    const nextStar = !file.is_starred;
+    const { ok } = await mutateWithToast(
+      `/api/files/${file.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isStarred: nextStar }),
+      },
+      nextStar
+        ? `"${file.name}" ditambahkan ke Berbintang.`
+        : `"${file.name}" dihapus dari Berbintang.`,
+      "Gagal memperbarui bintang.",
+    );
+    if (ok) {
       setFiles((prev) =>
         prev.map((item) =>
-          item.id === file.id ? { ...item, is_starred: !file.is_starred } : item,
+          item.id === file.id ? { ...item, is_starred: nextStar } : item,
         ),
       );
     }
@@ -124,25 +134,39 @@ function RecentContent() {
 
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!renameTarget || !renameValue.trim()) return;
-    const res = await fetch(`/api/files/${renameTarget.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: renameValue.trim() }),
-    });
-    if (res.ok) {
+    const nextName = renameValue.trim();
+    if (!renameTarget || !nextName) return;
+    const { ok } = await mutateWithToast(
+      `/api/files/${renameTarget.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: nextName }),
+      },
+      `Nama file diubah menjadi "${nextName}".`,
+      "Gagal mengubah nama file.",
+    );
+    if (ok) {
       setRenameTarget(null);
       await loadRecent();
     }
   };
 
   const handleTrashFile = async (id: string) => {
-    const res = await fetch(`/api/files/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isTrashed: true }),
-    });
-    if (res.ok) {
+    const name = files.find((f) => f.id === id)?.name;
+    const { ok } = await mutateWithToast(
+      `/api/files/${id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isTrashed: true }),
+      },
+      name
+        ? `File "${name}" dipindahkan ke Sampah.`
+        : "File dipindahkan ke Sampah.",
+      "Gagal menghapus file.",
+    );
+    if (ok) {
       if (selectedFileId === id) setSelectedFileId(null);
       await loadRecent();
     }

@@ -28,6 +28,10 @@ import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
 import SendToChannelModal from "@/components/SendToChannelModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import ShareLinkModal from "@/components/ShareLinkModal";
+import {
+  downloadFromTokenEndpoint,
+  mutateWithToast,
+} from "@/lib/clientActions";
 import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { useUploadStore } from "@/lib/uploadStore";
 
@@ -219,15 +223,21 @@ function DriveContent() {
 
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newFolderName.trim()) return;
+    const folderName = newFolderName.trim();
+    if (!folderName) return;
     setCreatingFolder(true);
     try {
-      const res = await fetch("/api/folders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newFolderName.trim(), parentId: folderId }),
-      });
-      if (res.ok) {
+      const { ok } = await mutateWithToast(
+        "/api/folders",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: folderName, parentId: folderId }),
+        },
+        `Folder "${folderName}" berhasil dibuat.`,
+        "Gagal membuat folder.",
+      );
+      if (ok) {
         setNewFolderName("");
         setNewFolderOpen(false);
         await loadDrive();
@@ -239,59 +249,81 @@ function DriveContent() {
 
   const handleRenameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!renameTarget || !renameValue.trim()) return;
+    const nextName = renameValue.trim();
+    if (!renameTarget || !nextName) return;
     const url =
       renameTarget.kind === "folder"
         ? `/api/folders/${renameTarget.id}`
         : `/api/files/${renameTarget.id}`;
 
-    const res = await fetch(url, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: renameValue.trim() }),
-    });
-    if (res.ok) {
+    const { ok } = await mutateWithToast(
+      url,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: nextName }),
+      },
+      `${renameTarget.kind === "folder" ? "Folder" : "File"} diubah nama menjadi "${nextName}".`,
+      "Gagal mengubah nama.",
+    );
+    if (ok) {
       setRenameTarget(null);
       await loadDrive();
     }
   };
 
   const handleToggleStar = async (file: DriveFileRow) => {
-    const res = await fetch(`/api/files/${file.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isStarred: !file.is_starred }),
-    });
-    if (res.ok) {
+    const nextStar = !file.is_starred;
+    const { ok } = await mutateWithToast(
+      `/api/files/${file.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isStarred: nextStar }),
+      },
+      nextStar
+        ? `"${file.name}" ditambahkan ke Berbintang.`
+        : `"${file.name}" dihapus dari Berbintang.`,
+      "Gagal memperbarui bintang.",
+    );
+    if (ok) {
       setFiles((prev) =>
         prev.map((item) =>
-          item.id === file.id ? { ...item, is_starred: !file.is_starred } : item,
+          item.id === file.id ? { ...item, is_starred: nextStar } : item,
         ),
       );
     }
   };
 
   const handleTrashItem = async (kind: "file" | "folder", id: string) => {
+    const targetName =
+      kind === "folder"
+        ? folders.find((f) => f.id === id)?.name
+        : files.find((f) => f.id === id)?.name;
     const url = kind === "folder" ? `/api/folders/${id}` : `/api/files/${id}`;
-    const res = await fetch(url, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isTrashed: true }),
-    });
-    if (res.ok) {
+    const label = targetName ? `"${targetName}"` : kind === "folder" ? "Folder" : "File";
+    const { ok } = await mutateWithToast(
+      url,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isTrashed: true }),
+      },
+      `${kind === "folder" ? "Folder" : "File"} ${targetName ? `${label} ` : ""}dipindahkan ke Sampah.`,
+      `Gagal menghapus ${kind === "folder" ? "folder" : "file"}.`,
+    );
+    if (ok) {
       if (selectedFileId === id) setSelectedFileId(null);
       await loadDrive();
     }
   };
 
   const handleDirectDownload = async (fileId: string) => {
-    const res = await fetch(`/api/files/${fileId}/download-token`, {
-      cache: "no-store",
-    });
-    const json = await res.json();
-    if (res.ok && json.url) {
-      window.location.assign(json.url);
-    }
+    const name = files.find((f) => f.id === fileId)?.name;
+    await downloadFromTokenEndpoint(
+      `/api/files/${fileId}/download-token`,
+      name ? `Mengunduh "${name}"...` : "Mengunduh file...",
+    );
   };
 
   const handleDrop = (e: React.DragEvent) => {

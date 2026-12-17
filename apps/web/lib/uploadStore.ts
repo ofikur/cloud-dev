@@ -2,6 +2,8 @@
 
 import { create } from "zustand";
 import { UploadProgressEvent, uploadFileViaWeb } from "./browserUpload";
+import { toast } from "./toastStore";
+import { useCloudSessionStore } from "./useCloudSession";
 
 export interface UploadQueueItem {
   id: string;
@@ -78,19 +80,23 @@ export const useUploadStore = create<UploadStoreState>((set, get) => {
                 : item,
             ),
           }));
+          toast.success(`"${next.file.name}" berhasil diupload.`);
+          void useCloudSessionStore.getState().fetchSession(true);
         } catch (err) {
+          const errorMessage =
+            err instanceof Error ? err.message : "Upload gagal.";
           set((state) => ({
             items: state.items.map((item) =>
               item.id === next.id
                 ? {
                     ...item,
                     status: "error",
-                    errorMessage:
-                      err instanceof Error ? err.message : "Upload gagal.",
+                    errorMessage,
                   }
                 : item,
             ),
           }));
+          toast.error(errorMessage, `Gagal upload "${next.file.name}"`);
         }
       }
     } finally {
@@ -113,6 +119,11 @@ export const useUploadStore = create<UploadStoreState>((set, get) => {
         totalChunks: 1,
       }));
       set((state) => ({ items: [...additions, ...state.items] }));
+      toast.info(
+        files.length === 1
+          ? `Mengupload "${files[0].name}"...`
+          : `Mengupload ${files.length} file...`,
+      );
       void processNext();
     },
     retryItem: (id) => {

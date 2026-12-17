@@ -17,8 +17,14 @@ import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
 import ReportContentModal, { ReportTarget } from "@/components/ReportContentModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import { uploadFileViaWeb } from "@/lib/browserUpload";
+import {
+  downloadFromTokenEndpoint,
+  mutateWithToast,
+} from "@/lib/clientActions";
 import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatDateTime } from "@/lib/format";
+import { toast } from "@/lib/toastStore";
+import { useCloudSessionStore } from "@/lib/useCloudSession";
 
 interface TransferUserSummary {
   id: string;
@@ -94,39 +100,57 @@ export default function TransfersPage() {
   const handleSaveToCloud = async (id: string) => {
     setBusyId(id);
     try {
-      const res = await fetch(`/api/transfers/${id}/save`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folderId: null }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.message ?? "Gagal menyimpan file ke Drive.");
+      const targetName = transfers.find((item) => item.id === id)?.file_name;
+      const { ok, data } = await mutateWithToast(
+        `/api/transfers/${id}/save`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ folderId: null }),
+        },
+        targetName
+          ? `"${targetName}" disimpan ke Drive Anda.`
+          : "File kiriman disimpan ke Drive Anda.",
+        "Gagal menyimpan file ke Drive.",
+      );
+      if (!ok) {
+        setError(
+          typeof data.message === "string"
+            ? data.message
+            : "Gagal menyimpan file ke Drive.",
+        );
+        return;
       }
       await loadTransfers();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menyimpan.");
+      void useCloudSessionStore.getState().fetchSession(true);
     } finally {
       setBusyId(null);
     }
   };
 
   const handleDownload = async (id: string) => {
-    const res = await fetch(`/api/transfers/${id}/download-token`, {
-      cache: "no-store",
-    });
-    const json = await res.json();
-    if (res.ok && json.url) {
-      window.location.assign(json.url);
-    }
+    const targetName = transfers.find((item) => item.id === id)?.file_name;
+    await downloadFromTokenEndpoint(
+      `/api/transfers/${id}/download-token`,
+      targetName ? `Mengunduh "${targetName}"...` : "Mengunduh file kiriman...",
+    );
   };
 
   const handleDismissOrRevoke = async (id: string) => {
     setBusyId(id);
     try {
-      const res = await fetch(`/api/transfers/${id}`, { method: "DELETE" });
-      if (res.ok) {
+      const targetName = transfers.find((item) => item.id === id)?.file_name;
+      const { ok } = await mutateWithToast(
+        `/api/transfers/${id}`,
+        { method: "DELETE" },
+        targetName
+          ? `Kiriman "${targetName}" dihapus/dicabut.`
+          : "Kiriman dihapus/dicabut.",
+        "Gagal menghapus kiriman.",
+      );
+      if (ok) {
         await loadTransfers();
+        void useCloudSessionStore.getState().fetchSession(true);
       }
     } finally {
       setBusyId(null);
@@ -144,11 +168,14 @@ export default function TransfersPage() {
     setError(null);
     try {
       const uploaded = await uploadFileViaWeb(file);
+      toast.success(`"${uploaded.name}" berhasil diupload. Pilih penerima.`);
+      void useCloudSessionStore.getState().fetchSession(true);
       setSendTarget({ id: uploaded.id, name: uploaded.name });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Upload untuk kirim gagal.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "Upload untuk kirim gagal.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setQuickUploading(false);
     }

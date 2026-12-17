@@ -15,6 +15,7 @@ import {
 } from "react-icons/fi";
 
 import OAuthButtons from "@/components/OAuthButtons";
+import { toast } from "@/lib/toastStore";
 import { useCloudSession } from "@/lib/useCloudSession";
 
 interface InviteGateViewProps {
@@ -70,6 +71,7 @@ export default function InviteGateView({ initialCode = "" }: InviteGateViewProps
           throw new Error(json.message ?? "Kode undangan tidak valid.");
         }
         await refresh();
+        toast.success("Undangan diterima! Selamat datang di CloudODev.");
         router.replace("/home");
       } catch (err) {
         setErrorMessage(
@@ -99,6 +101,7 @@ export default function InviteGateView({ initialCode = "" }: InviteGateViewProps
       }
       await refresh();
       setRequestSavedMsg("Permintaan akses telah dikirim ke admin CloudODev.");
+      toast.success("Permintaan akses dikirim ke admin CloudODev.");
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Gagal mengirim permintaan akses.",

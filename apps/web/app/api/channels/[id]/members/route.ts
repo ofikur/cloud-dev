@@ -18,6 +18,8 @@ export async function POST(
     channelId: context.params.id,
     userId: auth.user.id,
     requiredRoles: ["owner", "admin"],
+    userRole: auth.user.role,
+    allowGlobalAdmin: true,
   });
   if (!check.ok) return check.response;
 
@@ -165,6 +167,72 @@ export async function POST(
   return NextResponse.json({ mode: "added", member }, { status: 201 });
 }
 
+export async function PATCH(
+  req: Request,
+  context: { params: { id: string } },
+) {
+  const auth = await requireCloudUser();
+  if (!auth.ok) return auth.response;
+
+  const check = await requireChannelMembership({
+    channelId: context.params.id,
+    userId: auth.user.id,
+    requiredRoles: ["owner", "admin"],
+    userRole: auth.user.role,
+    allowGlobalAdmin: true,
+  });
+  if (!check.ok) return check.response;
+
+  // Only the channel owner or global CloudODev admin may promote/demote roles
+  if (check.membership.role !== "owner" && auth.user.role !== "admin") {
+    return NextResponse.json(
+      { message: "Hanya pemilik channel atau admin CloudODev yang dapat mengubah role anggota." },
+      { status: 403 },
+    );
+  }
+
+  const body = (await req.json().catch(() => ({}))) as {
+    userId?: string;
+    role?: "admin" | "member";
+  };
+
+  const targetUserId = body.userId?.trim();
+  const nextRole = body.role;
+  if (!targetUserId || (nextRole !== "admin" && nextRole !== "member")) {
+    return NextResponse.json(
+      { message: "userId dan role (admin/member) wajib diisi." },
+      { status: 400 },
+    );
+  }
+
+  if (targetUserId === check.channel.owner_id) {
+    return NextResponse.json(
+      { message: "Role pemilik channel tidak dapat diubah." },
+      { status: 400 },
+    );
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data: updated, error } = await supabase
+    .from("cloud_channel_members")
+    .update({ role: nextRole })
+    .eq("channel_id", check.channel.id)
+    .eq("user_id", targetUserId)
+    .select(
+      "id, channel_id, user_id, role, invited_by, joined_at, user:cloud_users!cloud_channel_members_user_id_fkey(id, email, name, avatar_url)",
+    )
+    .maybeSingle();
+
+  if (error || !updated) {
+    return NextResponse.json(
+      { message: error?.message ?? "Anggota channel tidak ditemukan." },
+      { status: error ? 500 : 404 },
+    );
+  }
+
+  return NextResponse.json({ member: updated });
+}
+
 export async function DELETE(
   req: Request,
   context: { params: { id: string } },
@@ -175,6 +243,8 @@ export async function DELETE(
   const check = await requireChannelMembership({
     channelId: context.params.id,
     userId: auth.user.id,
+    userRole: auth.user.role,
+    allowGlobalAdmin: true,
   });
   if (!check.ok) return check.response;
 
@@ -183,7 +253,9 @@ export async function DELETE(
   const targetUserId = searchParams.get("userId")?.trim() || auth.user.id;
   const isSelf = targetUserId === auth.user.id;
   const canManage =
-    check.membership.role === "owner" || check.membership.role === "admin";
+    check.membership.role === "owner" ||
+    check.membership.role === "admin" ||
+    auth.user.role === "admin";
 
   const supabase = getSupabaseAdmin();
 

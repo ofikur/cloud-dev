@@ -9,6 +9,7 @@ import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
 import SendToChannelModal from "@/components/SendToChannelModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import ShareLinkModal from "@/components/ShareLinkModal";
+import { downloadFromTokenEndpoint } from "@/lib/clientActions";
 import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatMonthHeading } from "@/lib/format";
 import { useUploadStore } from "@/lib/uploadStore";
@@ -73,13 +74,11 @@ export default function PhotosPage() {
   }, [photos]);
 
   const handleDownload = async (id: string) => {
-    const res = await fetch(`/api/files/${id}/download-token`, {
-      cache: "no-store",
-    });
-    const json = await res.json();
-    if (res.ok && json.url) {
-      window.location.assign(json.url);
-    }
+    const name = photos.find((p) => p.id === id)?.name;
+    await downloadFromTokenEndpoint(
+      `/api/files/${id}/download-token`,
+      name ? `Mengunduh "${name}"...` : "Mengunduh foto...",
+    );
   };
 
   return (

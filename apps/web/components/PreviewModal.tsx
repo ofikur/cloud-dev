@@ -5,6 +5,7 @@ import { FiDownload } from "react-icons/fi";
 import { isUnsafeInlineFile } from "@ofikur-cloud/shared";
 
 import Modal from "./Modal";
+import { downloadFromTokenEndpoint } from "@/lib/clientActions";
 import { formatBytes } from "@/lib/format";
 
 export interface PreviewTarget {
@@ -98,12 +99,7 @@ export default function PreviewModal({ target, onClose }: PreviewModalProps) {
   const handleDownloadOriginal = async () => {
     if (!target) return;
     const endpoint = buildPreviewEndpoint(target, false);
-
-    const res = await fetch(endpoint, { cache: "no-store" });
-    const json = await res.json();
-    if (res.ok && json.url) {
-      window.location.assign(json.url);
-    }
+    await downloadFromTokenEndpoint(endpoint, `Mengunduh "${target.name}"...`);
   };
 
   const unsafeInline = target

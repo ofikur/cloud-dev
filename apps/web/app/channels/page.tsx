@@ -7,6 +7,7 @@ import {
   FiBookmark,
   FiCheck,
   FiDownload,
+  FiEdit2,
   FiEye,
   FiEyeOff,
   FiFlag,
@@ -17,6 +18,7 @@ import {
   FiPlus,
   FiRefreshCw,
   FiSend,
+  FiSettings,
   FiTrash2,
   FiUserPlus,
   FiUsers,
@@ -33,6 +35,12 @@ import {
   CreateChannelModal,
 } from "@/components/ChannelModals";
 import DriveFilePickerModal from "@/components/DriveFilePickerModal";
+import {
+  downloadFromTokenEndpoint,
+  mutateWithToast,
+} from "@/lib/clientActions";
+import { toast } from "@/lib/toastStore";
+import { useCloudSessionStore } from "@/lib/useCloudSession";
 import FileTypeBadge from "@/components/FileTypeBadge";
 import Modal from "@/components/Modal";
 import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
@@ -83,6 +91,10 @@ function ChannelsContent() {
 
   const [createOpen, setCreateOpen] = useState(openCreateParam);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [membersModalTab, setMembersModalTab] = useState<"members" | "settings">("members");
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [editingPostText, setEditingPostText] = useState("");
+  const [savingEditPost, setSavingEditPost] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [joinCode, setJoinCode] = useState("");
@@ -193,10 +205,15 @@ function ChannelsContent() {
     [channels, selectedChannelId],
   );
 
+  const canManageActive = Boolean(
+    activeChannel &&
+      (activeChannel.my_role === "owner" ||
+        activeChannel.my_role === "admin" ||
+        user?.role === "admin"),
+  );
+
   const canPost = activeChannel
-    ? activeChannel.allow_member_post ||
-      activeChannel.my_role === "owner" ||
-      activeChannel.my_role === "admin"
+    ? activeChannel.allow_member_post || canManageActive
     : false;
 
   const filteredPosts = useMemo(() => {
@@ -244,9 +261,16 @@ function ChannelsContent() {
       setPosts((prev) => [...prev, json.post]);
       setMessageText("");
       setComposerSensitive(false);
+      toast.success(
+        payload.fileId
+          ? "File berhasil dikirim ke channel."
+          : "Pesan terkirim ke channel.",
+      );
       void loadChannels();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengirim.");
+      const msg = err instanceof Error ? err.message : "Gagal mengirim.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSending(false);
     }
@@ -299,43 +323,43 @@ function ChannelsContent() {
 
   const handleDownloadPost = async (postId: string) => {
     if (!activeChannel) return;
-    const res = await fetch(
+    await downloadFromTokenEndpoint(
       `/api/channels/${activeChannel.id}/posts/${postId}/download-token`,
-      { cache: "no-store" },
+      "Mengunduh file channel...",
     );
-    const json = await res.json();
-    if (res.ok && json.url) {
-      window.location.assign(json.url);
-    }
   };
 
   const handleSaveToDrive = async (postId: string) => {
     if (!activeChannel) return;
-    const res = await fetch(
+    const { ok, data } = await mutateWithToast(
       `/api/channels/${activeChannel.id}/posts/${postId}/save`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ folderId: null }),
       },
+      "File channel disimpan ke Drive Anda.",
+      "Gagal menyimpan file ke Drive.",
     );
-    if (res.ok) {
+    if (ok) {
       setSavedPostIds((prev) =>
         prev.includes(postId) ? prev : [...prev, postId],
       );
-    } else {
-      const json = await res.json().catch(() => ({}));
-      setError(json.message ?? "Gagal menyimpan file ke Drive.");
+      void useCloudSessionStore.getState().fetchSession(true);
+    } else if (typeof data.message === "string") {
+      setError(data.message);
     }
   };
 
   const handleDeletePost = async (postId: string) => {
     if (!activeChannel) return;
-    const res = await fetch(
+    const { ok } = await mutateWithToast(
       `/api/channels/${activeChannel.id}/posts/${postId}`,
       { method: "DELETE" },
+      "Kiriman channel dihapus.",
+      "Gagal menghapus kiriman.",
     );
-    if (res.ok) {
+    if (ok) {
       setPosts((prev) => prev.filter((p) => p.id !== postId));
     }
   };
@@ -345,20 +369,53 @@ function ChannelsContent() {
     nextSensitive: boolean,
   ) => {
     if (!activeChannel) return;
-    const res = await fetch(
+    const { ok } = await mutateWithToast(
       `/api/channels/${activeChannel.id}/posts/${postId}`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isSensitive: nextSensitive }),
       },
+      nextSensitive
+        ? "Blur konten sensitif diaktifkan."
+        : "Blur konten sensitif dilepas.",
+      "Gagal memperbarui status blur.",
     );
-    if (res.ok) {
+    if (ok) {
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId ? { ...p, is_sensitive: nextSensitive } : p,
         ),
       );
+    }
+  };
+
+  const handleSaveEditPost = async (e: React.FormEvent, postId: string) => {
+    e.preventDefault();
+    if (!activeChannel) return;
+    setSavingEditPost(true);
+    try {
+      const { ok, data } = await mutateWithToast(
+        `/api/channels/${activeChannel.id}/posts/${postId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: editingPostText.trim() || null }),
+        },
+        "Pesan channel diperbarui.",
+        "Gagal mengedit pesan channel.",
+      );
+      if (ok && data.post) {
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === postId ? (data.post as CloudChannelPostItem) : p,
+          ),
+        );
+        setEditingPostId(null);
+        setEditingPostText("");
+      }
+    } finally {
+      setSavingEditPost(false);
     }
   };
 
@@ -382,6 +439,7 @@ function ChannelsContent() {
       }
       setJoinCode("");
       setJoinOpen(false);
+      toast.success(`Berhasil bergabung ke #${json.channel.name}.`);
       await loadChannels();
       setSelectedChannelId(json.channel.id);
       setMobilePane("chat");
@@ -620,20 +678,39 @@ function ChannelsContent() {
 
                   <button
                     type="button"
-                    onClick={() => setMembersOpen(true)}
+                    onClick={() => {
+                      setMembersModalTab("members");
+                      setMembersOpen(true);
+                    }}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-blue-50 px-3 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
                   >
-                    {activeChannel.my_role === "member" ? (
+                    {activeChannel.my_role === "member" && !canManageActive ? (
                       <FiUsers size={14} />
                     ) : (
                       <FiUserPlus size={14} />
                     )}
                     <span>
-                      {activeChannel.my_role === "member"
+                      {activeChannel.my_role === "member" && !canManageActive
                         ? `${activeChannel.member_count} Anggota`
                         : `Undang (${activeChannel.member_count})`}
                     </span>
                   </button>
+
+                  {canManageActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMembersModalTab("settings");
+                        setMembersOpen(true);
+                      }}
+                      title="Edit & Hapus Channel"
+                      aria-label="Edit dan hapus channel"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-200 dark:hover:bg-neutral-700"
+                    >
+                      <FiSettings size={14} />
+                      <span className="hidden sm:inline">Edit &amp; Hapus</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -655,7 +732,10 @@ function ChannelsContent() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setMembersOpen(true)}
+                      onClick={() => {
+                        setMembersModalTab("members");
+                        setMembersOpen(true);
+                      }}
                       className="inline-flex min-h-[30px] items-center gap-1 rounded-full bg-amber-600 px-3 text-xs font-medium text-white hover:bg-amber-700"
                     >
                       <FiUserPlus size={12} />
@@ -691,10 +771,7 @@ function ChannelsContent() {
                   ) : (
                     filteredPosts.map((post) => {
                       const isSelf = post.sender_id === user?.id;
-                      const canDelete =
-                        isSelf ||
-                        activeChannel.my_role === "owner" ||
-                        activeChannel.my_role === "admin";
+                      const canDelete = isSelf || canManageActive;
                       const saved = savedPostIds.includes(post.id);
 
                       return (
@@ -718,10 +795,48 @@ function ChannelsContent() {
                               <span>{formatDateTime(post.created_at)}</span>
                             </div>
 
-                            {post.message && (
-                              <p className="whitespace-pre-wrap break-words text-sm text-neutral-900 dark:text-neutral-100">
-                                {post.message}
-                              </p>
+                            {editingPostId === post.id ? (
+                              <form
+                                onSubmit={(e) => void handleSaveEditPost(e, post.id)}
+                                className="mt-1 space-y-2"
+                              >
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={editingPostText}
+                                  onChange={(e) => setEditingPostText(e.target.value)}
+                                  placeholder="Tulis teks atau keterangan..."
+                                  className="min-h-[36px] w-full rounded-lg border border-neutral-300 bg-white px-2.5 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+                                />
+                                <div className="flex justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingPostId(null);
+                                      setEditingPostText("");
+                                    }}
+                                    className="min-h-[30px] rounded-md border border-neutral-300 px-2.5 text-xs hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                                  >
+                                    Batal
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    disabled={
+                                      savingEditPost ||
+                                      (!editingPostText.trim() && !post.storage_object_id)
+                                    }
+                                    className="min-h-[30px] rounded-md bg-blue-600 px-2.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                                  >
+                                    {savingEditPost ? "Menyimpan..." : "Simpan"}
+                                  </button>
+                                </div>
+                              </form>
+                            ) : (
+                              post.message && (
+                                <p className="whitespace-pre-wrap break-words text-sm text-neutral-900 dark:text-neutral-100">
+                                  {post.message}
+                                </p>
+                              )
                             )}
 
                             {post.storage_object_id && post.file_name && (
@@ -882,6 +997,17 @@ function ChannelsContent() {
                                 <>
                                   <button
                                     type="button"
+                                    onClick={() => {
+                                      setEditingPostId(post.id);
+                                      setEditingPostText(post.message ?? "");
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-neutral-500 hover:text-blue-700 dark:hover:text-blue-400"
+                                  >
+                                    <FiEdit2 size={11} />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() =>
                                       void handleTogglePostSensitive(
                                         post.id,
@@ -923,7 +1049,7 @@ function ChannelsContent() {
                     </p>
                   ) : (
                     <div className="rounded-xl border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-[#131314]">
-                      <div className="hidden border-b border-neutral-200 px-4 py-2.5 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:text-neutral-400 md:grid md:grid-cols-[minmax(0,1fr)_140px_140px_80px_170px] md:items-center md:gap-3">
+                      <div className="hidden border-b border-neutral-200 px-4 py-2.5 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:text-neutral-400 md:grid md:grid-cols-[minmax(0,1fr)_140px_140px_80px_210px] md:items-center md:gap-3">
                         <span>Nama File</span>
                         <span>Pengirim</span>
                         <span>Waktu</span>
@@ -933,10 +1059,12 @@ function ChannelsContent() {
                       <div className="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
                         {filteredPosts.map((post) => {
                           const saved = savedPostIds.includes(post.id);
+                          const canDeletePost =
+                            post.sender_id === user?.id || canManageActive;
                           return (
                             <div
                               key={post.id}
-                              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2.5 hover:bg-[#f0f4f9]/70 dark:hover:bg-[#1e1f20] md:grid-cols-[minmax(0,1fr)_140px_140px_80px_170px] md:gap-3 md:px-4"
+                              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2.5 hover:bg-[#f0f4f9]/70 dark:hover:bg-[#1e1f20] md:grid-cols-[minmax(0,1fr)_140px_140px_80px_210px] md:gap-3 md:px-4"
                             >
                               <div className="flex min-w-0 items-center gap-2.5">
                                 <FileTypeBadge
@@ -1004,6 +1132,17 @@ function ChannelsContent() {
                                     {saved ? "Tersimpan" : "Simpan"}
                                   </span>
                                 </button>
+                                {canDeletePost && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeletePost(post.id)}
+                                    aria-label={`Hapus ${post.file_name}`}
+                                    title="Hapus dari channel"
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-full text-neutral-600 hover:bg-red-50 hover:text-red-600 dark:text-neutral-400 dark:hover:bg-red-950/50 dark:hover:text-red-400"
+                                  >
+                                    <FiTrash2 size={14} />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           );
@@ -1126,12 +1265,14 @@ function ChannelsContent() {
         }}
       />
 
-      {/* Members & Invite User Modal */}
+      {/* Members, Invite & Channel Settings/Delete Modal */}
       <ChannelMembersModal
         open={membersOpen}
         onClose={() => setMembersOpen(false)}
         channel={activeChannel}
         currentUserId={user?.id ?? ""}
+        isGlobalAdmin={user?.role === "admin"}
+        initialTab={membersModalTab}
         onUpdated={() => void loadChannels()}
         onDeleted={() => {
           setSelectedChannelId(null);

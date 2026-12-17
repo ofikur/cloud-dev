@@ -5,6 +5,8 @@ import {
   FiCheck,
   FiCopy,
   FiRefreshCw,
+  FiSettings,
+  FiShield,
   FiTrash2,
   FiUserPlus,
   FiUsers,
@@ -16,6 +18,8 @@ import {
 } from "@ofikur-cloud/shared";
 
 import Modal from "./Modal";
+import { copyToClipboardWithToast, mutateWithToast } from "@/lib/clientActions";
+import { toast } from "@/lib/toastStore";
 
 interface LookupUser {
   id: string;
@@ -91,6 +95,7 @@ export function CreateChannelModal({
       if (!res.ok || !json.channel) {
         throw new Error(json.message ?? "Gagal membuat channel.");
       }
+      toast.success(`Channel #${json.channel.name} berhasil dibuat.`);
       onCreated(json.channel);
       onClose();
     } catch (err) {
@@ -215,6 +220,8 @@ interface ChannelMembersModalProps {
   onClose: () => void;
   channel: CloudChannelItem | null;
   currentUserId: string;
+  isGlobalAdmin?: boolean;
+  initialTab?: "members" | "settings";
   onUpdated: () => void;
   onDeleted: (channelId: string) => void;
 }
@@ -224,24 +231,34 @@ export function ChannelMembersModal({
   onClose,
   channel,
   currentUserId,
+  isGlobalAdmin = false,
+  initialTab = "members",
   onUpdated,
   onDeleted,
 }: ChannelMembersModalProps) {
+  const [modalTab, setModalTab] = useState<"members" | "settings">(initialTab);
   const [members, setMembers] = useState<CloudChannelMemberItem[]>([]);
   const [invites, setInvites] = useState<CloudChannelInviteItem[]>([]);
   const [channelData, setChannelData] = useState<CloudChannelItem | null>(channel);
   const [lookupUsers, setLookupUsers] = useState<LookupUser[]>([]);
   const [userQuery, setUserQuery] = useState("");
   const [emailInput, setEmailInput] = useState("");
+  const [editName, setEditName] = useState(channel?.name ?? "");
+  const [editDescription, setEditDescription] = useState(channel?.description ?? "");
+  const [editAllowMemberPost, setEditAllowMemberPost] = useState(
+    channel?.allow_member_post ?? true,
+  );
+  const [confirmDeleteChannel, setConfirmDeleteChannel] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const canManage =
-    channelData?.my_role === "owner" || channelData?.my_role === "admin";
   const isOwner = channelData?.my_role === "owner";
+  const canManage =
+    isOwner || channelData?.my_role === "admin" || isGlobalAdmin;
+  const canPromoteRoles = isOwner || isGlobalAdmin;
 
   const loadDetails = async () => {
     if (!channel) return;
@@ -260,6 +277,9 @@ export function ChannelMembersModal({
         throw new Error(detailJson.message ?? "Gagal memuat detail channel.");
       }
       setChannelData(detailJson.channel);
+      setEditName(detailJson.channel?.name ?? "");
+      setEditDescription(detailJson.channel?.description ?? "");
+      setEditAllowMemberPost(detailJson.channel?.allow_member_post ?? true);
       setMembers(detailJson.members ?? []);
       setInvites(detailJson.invites ?? []);
       setLookupUsers(usersJson.users ?? []);
@@ -272,14 +292,19 @@ export function ChannelMembersModal({
 
   useEffect(() => {
     if (!open || !channel) return;
+    setModalTab(initialTab);
     setChannelData(channel);
+    setEditName(channel.name);
+    setEditDescription(channel.description ?? "");
+    setEditAllowMemberPost(channel.allow_member_post);
+    setConfirmDeleteChannel(false);
     setStatusMessage(null);
     setError(null);
     setEmailInput("");
     setUserQuery("");
     void loadDetails();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, channel?.id]);
+  }, [open, channel?.id, initialTab]);
 
   const inviteByUserId = async (userId: string) => {
     if (!channelData) return;
@@ -319,9 +344,9 @@ export function ChannelMembersModal({
       const json = await res.json();
       if (!res.ok) throw new Error(json.message ?? "Gagal mengundang email.");
       setEmailInput("");
-      setStatusMessage(
-        json.message ?? "User berhasil diundang ke channel.",
-      );
+      const msg = json.message ?? "User berhasil diundang ke channel.";
+      setStatusMessage(msg);
+      toast.success(msg);
       await loadDetails();
       onUpdated();
     } catch (err) {
@@ -335,12 +360,17 @@ export function ChannelMembersModal({
     if (!channelData) return;
     setBusy(true);
     try {
-      const res = await fetch(
+      const isSelf = targetUserId === currentUserId;
+      const { ok } = await mutateWithToast(
         `/api/channels/${channelData.id}/members?userId=${encodeURIComponent(targetUserId)}`,
         { method: "DELETE" },
+        isSelf
+          ? `Anda keluar dari #${channelData.name}.`
+          : "Anggota dikeluarkan dari channel.",
+        "Gagal memproses anggota channel.",
       );
-      if (res.ok) {
-        if (targetUserId === currentUserId) {
+      if (ok) {
+        if (isSelf) {
           onClose();
           onDeleted(channelData.id);
         } else {
@@ -357,15 +387,82 @@ export function ChannelMembersModal({
     if (!channelData) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/channels/${channelData.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rotateInviteCode: true }),
-      });
-      if (res.ok) {
+      const { ok } = await mutateWithToast(
+        `/api/channels/${channelData.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rotateInviteCode: true }),
+        },
+        "Kode tautan undangan diperbarui.",
+        "Gagal memperbarui link undangan.",
+      );
+      if (ok) {
         await loadDetails();
         setStatusMessage("Kode tautan undangan diperbarui.");
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleMemberRole = async (
+    targetUserId: string,
+    nextRole: "admin" | "member",
+  ) => {
+    if (!channelData) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { ok } = await mutateWithToast(
+        `/api/channels/${channelData.id}/members`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId: targetUserId, role: nextRole }),
+        },
+        nextRole === "admin"
+          ? "Anggota diangkat menjadi Admin Channel."
+          : "Role Admin diturunkan menjadi Anggota.",
+        "Gagal mengubah role anggota.",
+      );
+      if (ok) {
+        await loadDetails();
+        onUpdated();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!channelData || !editName.trim()) return;
+    setBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const { ok, data } = await mutateWithToast(
+        `/api/channels/${channelData.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: editName.trim(),
+            description: editDescription.trim() || null,
+            allowMemberPost: editAllowMemberPost,
+          }),
+        },
+        "Pengaturan channel diperbarui.",
+        "Gagal memperbarui channel.",
+      );
+      if (!ok) {
+        if (typeof data.message === "string") setError(data.message);
+        return;
+      }
+      setStatusMessage("Perubahan pengaturan channel tersimpan.");
+      await loadDetails();
+      onUpdated();
     } finally {
       setBusy(false);
     }
@@ -375,10 +472,13 @@ export function ChannelMembersModal({
     if (!channelData) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/channels/${channelData.id}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
+      const { ok } = await mutateWithToast(
+        `/api/channels/${channelData.id}`,
+        { method: "DELETE" },
+        `Channel #${channelData.name} berhasil dihapus.`,
+        "Gagal menghapus channel.",
+      );
+      if (ok) {
         onClose();
         onDeleted(channelData.id);
       }
@@ -416,6 +516,35 @@ export function ChannelMembersModal({
         </p>
       ) : (
         <div className="space-y-5">
+          {canManage && (
+            <div className="flex gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
+              <button
+                type="button"
+                onClick={() => setModalTab("members")}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors ${
+                  modalTab === "members"
+                    ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300"
+                }`}
+              >
+                <FiUsers size={13} />
+                <span>Anggota &amp; Undangan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab("settings")}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors ${
+                  modalTab === "settings"
+                    ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                    : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300"
+                }`}
+              >
+                <FiSettings size={13} />
+                <span>Edit &amp; Hapus Channel</span>
+              </button>
+            </div>
+          )}
+
           {statusMessage && (
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
               {statusMessage}
@@ -427,7 +556,106 @@ export function ChannelMembersModal({
             </div>
           )}
 
-          {canManage && channelData && (
+          {modalTab === "settings" && canManage && channelData ? (
+            <div className="space-y-5">
+              <form onSubmit={handleSaveSettings} className="space-y-4">
+                <div>
+                  <label htmlFor="edit-ch-name" className="mb-1.5 block text-sm font-medium">
+                    Nama Channel
+                  </label>
+                  <input
+                    id="edit-ch-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={64}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="min-h-[42px] w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-neutral-900"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="edit-ch-desc" className="mb-1.5 block text-sm font-medium">
+                    Deskripsi Channel
+                  </label>
+                  <textarea
+                    id="edit-ch-desc"
+                    rows={2}
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    placeholder="Tambahkan catatan atau topik channel..."
+                    className="w-full rounded-lg border border-neutral-300 bg-white p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-neutral-900"
+                  />
+                </div>
+
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-neutral-200 p-3 text-xs dark:border-neutral-800">
+                  <input
+                    type="checkbox"
+                    checked={editAllowMemberPost}
+                    onChange={(e) => setEditAllowMemberPost(e.target.checked)}
+                    className="h-4 w-4 rounded border-neutral-300 text-blue-600 focus:ring-blue-500"
+                  />
+                  <span>
+                    Izinkan semua anggota mengirim pesan &amp; file (bila dimatikan, hanya Pemilik &amp; Admin yang bisa mengirim)
+                  </span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={busy || editName.trim().length < 2}
+                  className="min-h-[42px] w-full rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {busy ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </form>
+
+              <div className="space-y-3 rounded-xl border border-red-200 bg-red-50/70 p-4 dark:border-red-900/50 dark:bg-red-950/20">
+                <div>
+                  <h3 className="text-sm font-semibold text-red-800 dark:text-red-300">
+                    Hapus Channel Permanen
+                  </h3>
+                  <p className="mt-1 text-xs text-red-700/90 dark:text-red-300/80">
+                    Menghapus channel ini akan menghapus seluruh pesan dan riwayat channel bagi semua anggota. File yang sudah disimpan ke Drive pribadi anggota tetap aman.
+                  </p>
+                </div>
+
+                {!confirmDeleteChannel ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteChannel(true)}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-red-600 px-3.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                  >
+                    <FiTrash2 size={14} />
+                    <span>Hapus Channel</span>
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDeleteChannel()}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-red-700 px-3.5 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+                    >
+                      <FiTrash2 size={14} />
+                      <span>Ya, Hapus Channel Permanen</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmDeleteChannel(false)}
+                      className="min-h-[38px] rounded-lg border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              {canManage && channelData && (
             <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -453,9 +681,15 @@ export function ChannelMembersModal({
                 <button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard.writeText(joinUrl);
-                    setCopiedLink(true);
-                    setTimeout(() => setCopiedLink(false), 1800);
+                    void copyToClipboardWithToast(
+                      joinUrl,
+                      "Link undangan channel disalin.",
+                    ).then((copied) => {
+                      if (copied) {
+                        setCopiedLink(true);
+                        setTimeout(() => setCopiedLink(false), 1800);
+                      }
+                    });
                   }}
                   className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700"
                 >
@@ -567,10 +801,31 @@ export function ChannelMembersModal({
                         {m.user?.email}
                       </p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex flex-wrap shrink-0 items-center gap-1.5">
                       <span className="rounded-md bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                         {roleLabel}
                       </span>
+                      {canPromoteRoles && m.role !== "owner" && !isSelf && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void toggleMemberRole(
+                              m.user_id,
+                              m.role === "admin" ? "member" : "admin",
+                            )
+                          }
+                          title={
+                            m.role === "admin"
+                              ? "Turunkan jadi anggota biasa"
+                              : "Jadikan Admin Channel"
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-900/60 dark:text-blue-300 dark:hover:bg-blue-950/40"
+                        >
+                          <FiShield size={11} />
+                          <span>{m.role === "admin" ? "Turunkan" : "Jadikan Admin"}</span>
+                        </button>
+                      )}
                       {m.role !== "owner" && (isSelf || canManage) && (
                         <button
                           type="button"
@@ -587,22 +842,7 @@ export function ChannelMembersModal({
               })}
             </div>
           </div>
-
-          {isOwner && channelData && (
-            <div className="flex items-center justify-between border-t border-neutral-200 pt-4 dark:border-neutral-800">
-              <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                Menutup channel akan menghapus seluruh pesan chat di dalamnya.
-              </p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleDeleteChannel}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-red-600 px-3.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
-              >
-                <FiTrash2 size={14} />
-                <span>Hapus Channel</span>
-              </button>
-            </div>
+            </>
           )}
         </div>
       )}
