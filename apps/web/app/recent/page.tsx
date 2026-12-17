@@ -1,0 +1,382 @@
+"use client";
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { FiCheck, FiClock, FiGrid, FiInfo, FiList } from "react-icons/fi";
+
+import AppShell from "@/components/AppShell";
+import DriveFileList, {
+  DriveFileRow,
+  DriveInspector,
+} from "@/components/DriveFileList";
+import Modal from "@/components/Modal";
+import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
+import SendToChannelModal from "@/components/SendToChannelModal";
+import SendTransferModal from "@/components/SendTransferModal";
+import ShareLinkModal from "@/components/ShareLinkModal";
+import { getCachedData, setCachedData } from "@/lib/clientCache";
+import { useUploadStore } from "@/lib/uploadStore";
+
+type TypeFilter = "all" | "photo" | "document" | "video" | "audio";
+
+function RecentContent() {
+  const { revision } = useUploadStore();
+  const cached = getCachedData<DriveFileRow[]>("recent:all");
+
+  const [files, setFiles] = useState<DriveFileRow[]>(cached ?? []);
+  const [loading, setLoading] = useState(!cached);
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  const [showInspector, setShowInspector] = useState(false);
+  const [isCompactViewport, setIsCompactViewport] = useState(false);
+  const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
+
+  const [renameTarget, setRenameTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
+  const [sendTarget, setSendTarget] = useState<{ id: string; name: string } | null>(null);
+  const [channelTarget, setChannelTarget] = useState<{ id: string; name: string } | null>(null);
+  const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1279px)");
+    const update = () => setIsCompactViewport(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  const loadRecent = useCallback(async () => {
+    const existing = getCachedData<DriveFileRow[]>("recent:all");
+    if (existing) {
+      setFiles(existing);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+    try {
+      const res = await fetch("/api/files?scope=all", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.message ?? "Gagal memuat file terbaru.");
+      }
+      const rows: DriveFileRow[] = json.files ?? [];
+      setCachedData("recent:all", rows);
+      setFiles(rows);
+    } catch (err) {
+      if (!existing) {
+        setError(
+          err instanceof Error ? err.message : "Gagal memuat file terbaru.",
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRecent();
+  }, [loadRecent, revision]);
+
+  const displayedFiles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return files.filter((f) => {
+      if (typeFilter !== "all" && f.media_kind !== typeFilter) return false;
+      if (q && !f.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [files, searchQuery, typeFilter]);
+
+  const selectedFile = useMemo(
+    () => displayedFiles.find((f) => f.id === selectedFileId) ?? null,
+    [displayedFiles, selectedFileId],
+  );
+
+  const handleDownload = async (fileId: string) => {
+    const res = await fetch(`/api/files/${fileId}/download-token`, {
+      cache: "no-store",
+    });
+    const json = await res.json();
+    if (res.ok && json.url) {
+      window.location.assign(json.url);
+    }
+  };
+
+  const handleToggleStar = async (file: DriveFileRow) => {
+    const res = await fetch(`/api/files/${file.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isStarred: !file.is_starred }),
+    });
+    if (res.ok) {
+      setFiles((prev) =>
+        prev.map((item) =>
+          item.id === file.id ? { ...item, is_starred: !file.is_starred } : item,
+        ),
+      );
+    }
+  };
+
+  const handleRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameTarget || !renameValue.trim()) return;
+    const res = await fetch(`/api/files/${renameTarget.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: renameValue.trim() }),
+    });
+    if (res.ok) {
+      setRenameTarget(null);
+      await loadRecent();
+    }
+  };
+
+  const handleTrashFile = async (id: string) => {
+    const res = await fetch(`/api/files/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isTrashed: true }),
+    });
+    if (res.ok) {
+      if (selectedFileId === id) setSelectedFileId(null);
+      await loadRecent();
+    }
+  };
+
+  const filterChips: Array<{ id: TypeFilter; label: string }> = [
+    { id: "all", label: "Semua" },
+    { id: "photo", label: "Foto" },
+    { id: "document", label: "Dokumen" },
+    { id: "video", label: "Video" },
+    { id: "audio", label: "Audio" },
+  ];
+
+  return (
+    <AppShell
+      searchValue={searchQuery}
+      onSearchChange={setSearchQuery}
+      searchPlaceholder="Cari di file terbaru"
+    >
+      <div className="flex min-h-full gap-5">
+        <div className="min-w-0 flex-1 space-y-4">
+          {/* Header Kanan-Kiri */}
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="flex items-center gap-2 truncate text-lg font-medium tracking-tight text-neutral-900 dark:text-neutral-100 sm:text-xl">
+              <FiClock size={19} className="shrink-0 text-blue-600 dark:text-blue-400" />
+              <span>Terbaru</span>
+            </h1>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="Mode tampilan"
+                className="inline-flex overflow-hidden rounded-full border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-[#1e1f20]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  aria-label="Tampilan daftar"
+                  aria-pressed={viewMode === "list"}
+                  className={`inline-flex h-9 items-center gap-1 px-2.5 text-xs font-medium transition-colors ${
+                    viewMode === "list"
+                      ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                      : "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                  }`}
+                >
+                  {viewMode === "list" && <FiCheck size={12} className="hidden sm:inline" />}
+                  <FiList size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
+                  aria-label="Tampilan petak"
+                  aria-pressed={viewMode === "grid"}
+                  className={`inline-flex h-9 items-center gap-1 border-l border-neutral-300 px-2.5 text-xs font-medium transition-colors dark:border-neutral-700 ${
+                    viewMode === "grid"
+                      ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                      : "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                  }`}
+                >
+                  {viewMode === "grid" && <FiCheck size={12} className="hidden sm:inline" />}
+                  <FiGrid size={15} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowInspector((prev) => {
+                    const next = !prev;
+                    if (next && !selectedFileId && displayedFiles.length > 0) {
+                      setSelectedFileId(displayedFiles[0].id);
+                    }
+                    return next;
+                  });
+                }}
+                aria-label="Tampilkan detail item"
+                aria-pressed={showInspector}
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+                  showInspector
+                    ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                    : "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                }`}
+              >
+                <FiInfo size={17} />
+              </button>
+            </div>
+          </div>
+
+          {/* Type Filter Chips */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {filterChips.map((chip) => {
+              const active = typeFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setTypeFilter(chip.id)}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
+                    active
+                      ? "border-blue-300 bg-[#c2e7ff] text-[#001d35] dark:border-blue-700 dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                      : "border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#1e1f20] dark:text-neutral-300 dark:hover:bg-neutral-800"
+                  }`}
+                >
+                  {active && <FiCheck size={12} />}
+                  <span>{chip.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {loading && (
+            <div className="rounded-xl border border-neutral-200 bg-[#f8fafd] p-10 text-center text-sm text-neutral-600 dark:border-neutral-800 dark:bg-[#1b1b1d] dark:text-neutral-400">
+              Memuat aktivitas terbaru...
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center dark:border-red-900/60 dark:bg-red-950/40">
+              <p className="text-sm font-medium text-red-700 dark:text-red-400">
+                {error}
+              </p>
+              <button
+                type="button"
+                onClick={loadRecent}
+                className="mt-3 min-h-[44px] rounded-full border border-red-300 bg-white px-5 text-sm font-medium text-red-700"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
+          {!loading && !error && displayedFiles.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#f8fafd] px-6 py-12 text-center dark:border-neutral-700 dark:bg-[#1b1b1d]">
+              <p className="text-sm font-medium">
+                {searchQuery.trim() || typeFilter !== "all"
+                  ? "Tidak ada file terbaru yang cocok."
+                  : "Belum ada file yang diunggah atau diubah."}
+              </p>
+            </div>
+          )}
+
+          {!loading && !error && displayedFiles.length > 0 && (
+            <DriveFileList
+              files={displayedFiles}
+              viewMode={viewMode}
+              listVariant="recent"
+              selectedFileId={selectedFileId}
+              onSelectFile={(f) => setSelectedFileId(f.id)}
+              onPreview={(f) => setPreviewTarget(f)}
+              onDownload={(id) => void handleDownload(id)}
+              onShare={(f) => setShareTarget(f)}
+              onChannel={(f) => setChannelTarget(f)}
+              onSend={(f) => setSendTarget(f)}
+              onDetail={(f) => {
+                setSelectedFileId(f.id);
+                setShowInspector(true);
+              }}
+              onToggleStar={(f) => void handleToggleStar(f)}
+              onRename={(f) => {
+                setRenameTarget({ id: f.id, name: f.name });
+                setRenameValue(f.name);
+              }}
+              onTrash={(id) => void handleTrashFile(id)}
+            />
+          )}
+        </div>
+
+        <DriveInspector
+          open={showInspector}
+          isCompactViewport={isCompactViewport}
+          selectedFile={selectedFile}
+          emptySubtitle={`Menampilkan ${displayedFiles.length} file terbaru. Pilih satu file untuk melihat detail.`}
+          onClose={() => setShowInspector(false)}
+          onPreview={(f) => setPreviewTarget(f)}
+          onDownload={(id) => void handleDownload(id)}
+          onShare={(f) => setShareTarget(f)}
+          onChannel={(f) => setChannelTarget(f)}
+          onSend={(f) => setSendTarget(f)}
+        />
+      </div>
+
+      <Modal
+        open={Boolean(renameTarget)}
+        onClose={() => setRenameTarget(null)}
+        title="Ubah Nama"
+      >
+        <form onSubmit={handleRenameSubmit} className="space-y-4">
+          <input
+            type="text"
+            autoFocus
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            className="min-h-[44px] w-full rounded-lg border border-neutral-300 bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-neutral-900"
+          />
+          <button
+            type="submit"
+            disabled={!renameValue.trim()}
+            className="min-h-[44px] w-full rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-60"
+          >
+            Simpan Perubahan
+          </button>
+        </form>
+      </Modal>
+
+      <PreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
+      <SendTransferModal
+        file={sendTarget}
+        onClose={() => setSendTarget(null)}
+      />
+      <SendToChannelModal
+        file={channelTarget}
+        onClose={() => setChannelTarget(null)}
+      />
+      <ShareLinkModal
+        file={shareTarget}
+        onClose={() => setShareTarget(null)}
+      />
+    </AppShell>
+  );
+}
+
+export default function RecentPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center p-6 text-sm text-neutral-600 dark:text-neutral-400">
+          Memuat Terbaru...
+        </div>
+      }
+    >
+      <RecentContent />
+    </Suspense>
+  );
+}

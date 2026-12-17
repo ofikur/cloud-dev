@@ -5,10 +5,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 import {
+  FiClock,
   FiCloud,
   FiFolderPlus,
   FiHardDrive,
   FiHash,
+  FiHome,
   FiImage,
   FiInbox,
   FiLogOut,
@@ -190,38 +192,42 @@ export default function AppShell({
 
   const avatarSrc = user.avatar_url || identity?.avatarUrl || null;
 
-  // Mobile bottom navigation holds only the 4 primary content tabs (like Google Drive mobile)
+  // Mobile bottom navigation holds only the 4 primary content tabs (zero duplication with side drawer)
   const mobileBottomItems = [
-    { href: "/drive", label: "Drive", icon: FiHardDrive, badge: 0 },
+    { href: "/home", label: "Beranda", icon: FiHome, badge: 0 },
     { href: "/channels", label: "Channel", icon: FiHash, badge: 0 },
-    { href: "/photos", label: "Foto", icon: FiImage, badge: 0 },
     {
       href: "/transfers",
       label: "Kiriman",
       icon: FiInbox,
       badge: pendingTransfers,
     },
+    { href: "/drive", label: "Drive", icon: FiHardDrive, badge: 0 },
   ];
 
   // Mobile side drawer holds ONLY secondary destinations & settings (no duplicate bottom items)
   const mobileDrawerItems = [
+    { href: "/recent", label: "Terbaru", icon: FiClock },
+    { href: "/photos", label: "Foto", icon: FiImage },
     { href: "/trash", label: "Sampah", icon: FiTrash2 },
     ...(user.role === "admin"
       ? [{ href: "/admin", label: "Admin & Undangan", icon: FiShield }]
       : []),
   ];
 
-  // Desktop left rail holds all navigation destinations cleanly
+  // Desktop left rail holds all navigation destinations in Google Drive order
   const desktopNavItems = [
+    { href: "/home", label: "Beranda", icon: FiHome, badge: 0 },
     { href: "/drive", label: "Drive Saya", icon: FiHardDrive, badge: 0 },
     { href: "/channels", label: "Channel Publik", icon: FiHash, badge: 0 },
-    { href: "/photos", label: "Foto", icon: FiImage, badge: 0 },
     {
       href: "/transfers",
       label: "Kiriman",
       icon: FiInbox,
       badge: pendingTransfers,
     },
+    { href: "/recent", label: "Terbaru", icon: FiClock, badge: 0 },
+    { href: "/photos", label: "Foto", icon: FiImage, badge: 0 },
     { href: "/trash", label: "Sampah", icon: FiTrash2, badge: 0 },
     ...(user.role === "admin"
       ? [{ href: "/admin", label: "Admin", icon: FiShield, badge: 0 }]
@@ -515,7 +521,7 @@ export default function AppShell({
           <div>
             <div className="mb-4 flex h-11 items-center px-2">
               <Link
-                href="/drive"
+                href="/home"
                 prefetch
                 className="rounded-xl px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >

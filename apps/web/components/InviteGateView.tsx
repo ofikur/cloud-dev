@@ -41,7 +41,7 @@ export default function InviteGateView({ initialCode = "" }: InviteGateViewProps
           throw new Error(json.message ?? "Kode undangan tidak valid.");
         }
         await refresh();
-        router.replace("/drive");
+        router.replace("/home");
       } catch (err) {
         setErrorMessage(
           err instanceof Error ? err.message : "Gagal memverifikasi undangan.",
@@ -56,7 +56,7 @@ export default function InviteGateView({ initialCode = "" }: InviteGateViewProps
   useEffect(() => {
     if (loading) return;
     if (authenticated && invited) {
-      router.replace("/drive");
+      router.replace("/home");
       return;
     }
     if (authenticated && !invited && initialCode && !autoSubmittedRef.current) {

@@ -12,6 +12,7 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const parentId = searchParams.get("parentId")?.trim() || null;
   const trashed = searchParams.get("trashed") === "true";
+  const scopeAll = searchParams.get("scope") === "all";
 
   const supabase = getSupabaseAdmin();
   let query = supabase
@@ -19,9 +20,9 @@ export async function GET(req: Request) {
     .select("*")
     .eq("user_id", auth.user.id)
     .eq("is_trashed", trashed)
-    .order("name", { ascending: true });
+    .order(scopeAll ? "updated_at" : "name", { ascending: !scopeAll });
 
-  if (!trashed) {
+  if (!trashed && !scopeAll) {
     query = parentId ? query.eq("parent_id", parentId) : query.is("parent_id", null);
   }
 

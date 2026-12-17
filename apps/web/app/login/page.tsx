@@ -12,7 +12,7 @@ import { useCloudSession } from "@/lib/useCloudSession";
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") || "/drive";
+  const callbackUrl = searchParams.get("callbackUrl") || "/home";
   const { theme, toggleTheme } = useThemeMode();
   const { loading, authenticated, invited } = useCloudSession();
 

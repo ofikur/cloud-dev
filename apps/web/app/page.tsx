@@ -15,5 +15,5 @@ export default async function HomePage() {
     redirect("/invite");
   }
 
-  redirect("/drive");
+  redirect("/home");
 }
