@@ -1,0 +1,86 @@
+name: Cloud Health & Keepalive Monitor
+
+on:
+  schedule:
+    # Run every 6 hours at off-peak minute 17 (~124 min/mo max, prevents Supabase 7-day auto-pause)
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  health-and-keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Vercel Web + Supabase DB health (keepalive)
+        env:
+          WEB_HEALTH_URL: ${{ vars.WEB_HEALTH_URL || 'https://cloud.ofikur.dev/api/health' }}
+        run: |
+          set -euo pipefail
+          response=$(curl -sS --max-time 25 --retry 2 --retry-delay 3 -w "\n%{http_code}" \
+            -H "User-Agent: GitHub-Actions-CloudMonitor/1.0" \
+            "${WEB_HEALTH_URL}")
+          http_code=$(printf "%s" "$response" | tail -n1)
+          body=$(printf "%s" "$response" | sed '$d')
+
+          echo "Web Health HTTP Status: ${http_code}"
+          echo "Web Health Body: ${body}"
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::Web/Supabase health check failed with status ${http_code}"
+            exit 1
+          fi
+
+          if ! printf "%s" "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
+            echo "::error::Web/Supabase health check did not report ok:true"
+            exit 1
+          fi
+
+      - name: Check Cloudflare Worker bridge health
+        env:
+          BRIDGE_HEALTH_URL: ${{ vars.BRIDGE_HEALTH_URL || 'https://ofikur-cloud-bridge.ofikur.workers.dev/health' }}
+        run: |
+          set -euo pipefail
+          response=$(curl -sS --max-time 25 --retry 2 --retry-delay 3 -w "\n%{http_code}" \
+            -H "User-Agent: GitHub-Actions-CloudMonitor/1.0" \
+            "${BRIDGE_HEALTH_URL}")
+          http_code=$(printf "%s" "$response" | tail -n1)
+          body=$(printf "%s" "$response" | sed '$d')
+
+          echo "Bridge Health HTTP Status: ${http_code}"
+          echo "Bridge Health Body: ${body}"
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::Bridge health check failed with status ${http_code}"
+            exit 1
+          fi
+
+          if ! printf "%s" "$body" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
+            echo "::error::Bridge health check did not report ok:true"
+            exit 1
+          fi
+
+      - name: Optional cleanup trigger (if CRON_SECRET is set in GitHub Secrets)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          CLEANUP_CRON_URL: ${{ vars.CLEANUP_CRON_URL || 'https://cloud.ofikur.dev/api/cron/cleanup' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "CRON_SECRET not set in GitHub Secrets; skipping optional trigger (Vercel Cron already runs /api/cron/cleanup daily at 03:00 UTC)."
+            exit 0
+          fi
+
+          response=$(curl -sS --max-time 25 -w "\n%{http_code}" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "User-Agent: GitHub-Actions-CloudMonitor/1.0" \
+            "${CLEANUP_CRON_URL}")
+          http_code=$(printf "%s" "$response" | tail -n1)
+          body=$(printf "%s" "$response" | sed '$d')
+
+          echo "Cleanup Cron HTTP Status: ${http_code}"
+          echo "Cleanup Cron Body: ${body}"
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::error::Cleanup cron trigger failed with status ${http_code}"
+            exit 1
+          fi
