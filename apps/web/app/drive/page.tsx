@@ -17,7 +17,6 @@ import {
   FiLink,
   FiList,
   FiMoreVertical,
-  FiSearch,
   FiSend,
   FiStar,
   FiTrash2,
@@ -609,21 +608,6 @@ function DriveContent() {
                 <FiInfo size={17} />
               </button>
             </div>
-          </div>
-
-          {/* Mobile Search Input (< lg) */}
-          <div className="relative lg:hidden">
-            <FiSearch
-              size={15}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Telusuri file di Drive..."
-              className="min-h-[42px] w-full rounded-full border border-neutral-300 bg-[#e9eef6] pl-10 pr-4 text-sm text-neutral-900 placeholder:text-neutral-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-100"
-            />
           </div>
 
           {/* Google Drive Filter Chips Row */}

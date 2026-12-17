@@ -24,6 +24,7 @@ import {
 } from "react-icons/fi";
 
 import CloudODevLogo from "./CloudODevLogo";
+import Modal from "./Modal";
 import { useThemeMode } from "./Providers";
 import UploadQueueDrawer from "./UploadQueueDrawer";
 import { formatBytes } from "@/lib/format";
@@ -96,6 +97,7 @@ export default function AppShell({
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [mobileNewSheetOpen, setMobileNewSheetOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState("");
@@ -125,6 +127,7 @@ export default function AppShell({
 
   useEffect(() => {
     setMobileDrawerOpen(false);
+    setMobileNewSheetOpen(false);
     setProfileMenuOpen(false);
     setNewMenuOpen(false);
   }, [pathname]);
@@ -187,29 +190,43 @@ export default function AppShell({
 
   const avatarSrc = user.avatar_url || identity?.avatarUrl || null;
 
-  const navItems = [
-    { href: "/drive", label: "Drive Saya", mobileLabel: "Drive", icon: FiHardDrive, badge: 0 },
-    { href: "/channels", label: "Channel Publik", mobileLabel: "Channel", icon: FiHash, badge: 0 },
-    { href: "/photos", label: "Foto", mobileLabel: "Foto", icon: FiImage, badge: 0 },
+  // Mobile bottom navigation holds only the 4 primary content tabs (like Google Drive mobile)
+  const mobileBottomItems = [
+    { href: "/drive", label: "Drive", icon: FiHardDrive, badge: 0 },
+    { href: "/channels", label: "Channel", icon: FiHash, badge: 0 },
+    { href: "/photos", label: "Foto", icon: FiImage, badge: 0 },
     {
       href: "/transfers",
       label: "Kiriman",
-      mobileLabel: "Kiriman",
       icon: FiInbox,
       badge: pendingTransfers,
     },
-    { href: "/trash", label: "Sampah", mobileLabel: "Sampah", icon: FiTrash2, badge: 0 },
   ];
 
-  if (user.role === "admin") {
-    navItems.push({
-      href: "/admin",
-      label: "Admin",
-      mobileLabel: "Admin",
-      icon: FiShield,
-      badge: 0,
-    });
-  }
+  // Mobile side drawer holds ONLY secondary destinations & settings (no duplicate bottom items)
+  const mobileDrawerItems = [
+    { href: "/trash", label: "Sampah", icon: FiTrash2 },
+    ...(user.role === "admin"
+      ? [{ href: "/admin", label: "Admin & Undangan", icon: FiShield }]
+      : []),
+  ];
+
+  // Desktop left rail holds all navigation destinations cleanly
+  const desktopNavItems = [
+    { href: "/drive", label: "Drive Saya", icon: FiHardDrive, badge: 0 },
+    { href: "/channels", label: "Channel Publik", icon: FiHash, badge: 0 },
+    { href: "/photos", label: "Foto", icon: FiImage, badge: 0 },
+    {
+      href: "/transfers",
+      label: "Kiriman",
+      icon: FiInbox,
+      badge: pendingTransfers,
+    },
+    { href: "/trash", label: "Sampah", icon: FiTrash2, badge: 0 },
+    ...(user.role === "admin"
+      ? [{ href: "/admin", label: "Admin", icon: FiShield, badge: 0 }]
+      : []),
+  ];
 
   const usedPercent =
     user.quota_bytes > 0
@@ -248,6 +265,7 @@ export default function AppShell({
   const handleTriggerNewFolder = () => {
     setNewMenuOpen(false);
     setMobileDrawerOpen(false);
+    setMobileNewSheetOpen(false);
     if (onNewFolder) {
       onNewFolder();
     } else {
@@ -260,6 +278,8 @@ export default function AppShell({
     void signOut({ callbackUrl: "/login" });
   };
 
+  const hideMobileFab = pathname.startsWith("/channels");
+
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#f8fafd] text-neutral-900 dark:bg-[#1b1b1d] dark:text-neutral-100">
       <input
@@ -270,50 +290,45 @@ export default function AppShell({
         onChange={handleFileChange}
       />
 
-      {/* Mobile Header (Kanan-Kiri Google Drive Bar + Profile Google Avatar) */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-neutral-200 bg-[#f8fafd] px-3 py-2 dark:border-neutral-800 dark:bg-[#1b1b1d] lg:hidden">
-        <div className="flex min-w-0 items-center gap-1.5">
+      {/* Mobile Header — 100% Google Drive Mobile Pill ([☰ Telusuri di CloudODev Avatar]) */}
+      <header className="sticky top-0 z-30 bg-[#f8fafd] px-3 py-2.5 dark:bg-[#1b1b1d] lg:hidden">
+        <form
+          onSubmit={handleGlobalSearchSubmit}
+          className="flex h-12 w-full items-center gap-1.5 rounded-full bg-[#e9eef6] px-2 shadow-sm dark:bg-[#28292c]"
+        >
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
-            aria-label="Buka menu navigasi"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-200 dark:hover:bg-neutral-800"
+            aria-label="Buka menu samping"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-200 dark:hover:bg-neutral-700"
           >
             <FiMenu size={20} />
           </button>
-          <Link
-            href="/drive"
-            prefetch
-            className="min-w-0 rounded-lg px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            <CloudODevLogo size="sm" />
-          </Link>
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            <FiUpload size={14} />
-            <span>Upload</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={
-              theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
-            }
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
-          >
-            {theme === "dark" ? <FiSun size={17} /> : <FiMoon size={17} />}
-          </button>
+          <input
+            type="search"
+            value={currentSearch}
+            onChange={(e) => handleSearchInput(e.target.value)}
+            placeholder={searchPlaceholder}
+            className="min-w-0 flex-1 bg-transparent px-1 text-sm text-neutral-900 placeholder:text-neutral-600 focus:outline-none dark:text-neutral-100 dark:placeholder:text-neutral-400"
+          />
+
+          {currentSearch && (
+            <button
+              type="button"
+              onClick={() => handleSearchInput("")}
+              aria-label="Bersihkan pencarian"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-700"
+            >
+              <FiX size={16} />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setProfileMenuOpen((v) => !v)}
             aria-label="Profil akun Google"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-700"
           >
             <ProfileAvatar
               avatarUrl={avatarSrc}
@@ -322,10 +337,10 @@ export default function AppShell({
               sizeClass="h-8 w-8"
             />
           </button>
-        </div>
+        </form>
       </header>
 
-      {/* Mobile Slide-Out Drawer (Google Drive Mobile Menu) */}
+      {/* Mobile Slide-Out Drawer — Strictly Non-Bottom Utilities (Sampah, Admin, Upload, Theme, Storage) */}
       {mobileDrawerOpen && (
         <div
           className="fixed inset-0 z-50 flex bg-black/50 lg:hidden"
@@ -333,45 +348,35 @@ export default function AppShell({
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-72 max-w-[82vw] flex-col justify-between bg-[#f8fafd] p-4 shadow-2xl dark:bg-[#1b1b1d]"
+            className="flex h-full w-72 max-w-[82vw] flex-col justify-between bg-white p-4 shadow-2xl dark:bg-[#1e1f20]"
           >
-            <div>
-              <div className="mb-4 flex items-center justify-between">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-neutral-200 pb-3 dark:border-neutral-800">
                 <CloudODevLogo size="md" />
                 <button
                   type="button"
                   onClick={() => setMobileDrawerOpen(false)}
                   aria-label="Tutup menu"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-neutral-200/70 dark:hover:bg-neutral-800"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full hover:bg-neutral-100 dark:hover:bg-neutral-800"
                 >
                   <FiX size={18} />
                 </button>
               </div>
 
-              <div className="mb-4 grid grid-cols-2 gap-2">
+              <nav aria-label="Menu samping mobile" className="space-y-1">
                 <button
                   type="button"
                   onClick={() => {
                     setMobileDrawerOpen(false);
                     fileInputRef.current?.click();
                   }}
-                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-medium text-white"
+                  className="flex min-h-[44px] w-full items-center gap-3 rounded-full px-4 text-left text-sm font-medium text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
                 >
-                  <FiUpload size={14} />
-                  <span>Upload File</span>
+                  <FiUpload size={17} />
+                  <span>Upload file</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleTriggerNewFolder}
-                  className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-medium dark:border-neutral-700 dark:bg-[#28292c]"
-                >
-                  <FiFolderPlus size={14} />
-                  <span>Folder Baru</span>
-                </button>
-              </div>
 
-              <nav aria-label="Menu navigasi drawer" className="space-y-1">
-                {navItems.map((item) => {
+                {mobileDrawerItems.map((item) => {
                   const active =
                     pathname === item.href || pathname.startsWith(`${item.href}/`);
                   const Icon = item.icon;
@@ -380,29 +385,33 @@ export default function AppShell({
                       key={item.href}
                       href={item.href}
                       prefetch
-                      className={`flex min-h-[44px] items-center justify-between rounded-full px-4 text-sm font-medium ${
+                      className={`flex min-h-[44px] items-center gap-3 rounded-full px-4 text-sm font-medium ${
                         active
                           ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
-                          : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                          : "text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
                       }`}
                     >
-                      <span className="flex items-center gap-3">
-                        <Icon size={17} />
-                        <span>{item.label}</span>
-                      </span>
-                      {item.badge > 0 && (
-                        <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                          {item.badge}
-                        </span>
-                      )}
+                      <Icon size={17} />
+                      <span>{item.label}</span>
                     </Link>
                   );
                 })}
+
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="flex min-h-[44px] w-full items-center justify-between rounded-full px-4 text-left text-sm font-medium text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  <span className="flex items-center gap-3">
+                    {theme === "dark" ? <FiSun size={17} /> : <FiMoon size={17} />}
+                    <span>{theme === "dark" ? "Mode Terang" : "Mode Gelap"}</span>
+                  </span>
+                </button>
               </nav>
 
-              <div className="mt-5 px-3 pt-3">
-                <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                  <FiCloud size={14} />
+              <div className="border-t border-neutral-200 px-3 pt-4 dark:border-neutral-800">
+                <div className="mb-2 flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                  <FiCloud size={15} />
                   <span>Penyimpanan ({usedPercent}%)</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
@@ -411,8 +420,8 @@ export default function AppShell({
                     style={{ width: `${usedPercent}%` }}
                   />
                 </div>
-                <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                  {formatBytes(user.used_bytes)} dari {formatBytes(user.quota_bytes)}
+                <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                  {formatBytes(user.used_bytes)} dari {formatBytes(user.quota_bytes)} telah digunakan
                 </p>
               </div>
             </div>
@@ -439,7 +448,7 @@ export default function AppShell({
                   type="button"
                   onClick={handleSignOut}
                   aria-label="Keluar akun"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
                 >
                   <FiLogOut size={16} />
                 </button>
@@ -453,7 +462,7 @@ export default function AppShell({
       {profileMenuOpen && (
         <div
           ref={profileMenuRef}
-          className="fixed right-3 top-14 z-50 w-72 rounded-2xl border border-neutral-200 bg-white p-4 shadow-2xl dark:border-neutral-700 dark:bg-[#28292c] lg:right-5 lg:top-16"
+          className="fixed right-3 top-16 z-50 w-72 rounded-2xl border border-neutral-200 bg-white p-4 shadow-2xl dark:border-neutral-700 dark:bg-[#28292c] lg:right-5"
         >
           <div className="flex items-center gap-3 border-b border-neutral-200 pb-3 dark:border-neutral-700">
             <ProfileAvatar
@@ -500,8 +509,8 @@ export default function AppShell({
       )}
 
       {/* Full-Width Desktop Shell */}
-      <div className="flex min-h-[calc(100vh-57px)] w-full flex-col lg:min-h-screen lg:flex-row">
-        {/* Left Navigation Rail */}
+      <div className="flex min-h-[calc(100vh-68px)] w-full flex-col lg:min-h-screen lg:flex-row">
+        {/* Desktop Left Navigation Rail */}
         <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:px-3.5 lg:py-3.5">
           <div>
             <div className="mb-4 flex h-11 items-center px-2">
@@ -562,7 +571,7 @@ export default function AppShell({
             </div>
 
             <nav aria-label="Navigasi utama" className="space-y-1">
-              {navItems.map((item) => {
+              {desktopNavItems.map((item) => {
                 const active =
                   pathname === item.href || pathname.startsWith(`${item.href}/`);
                 const Icon = item.icon;
@@ -694,14 +703,14 @@ export default function AppShell({
                   email={user.email}
                   sizeClass="h-8 w-8"
                 />
-                <span className="max-w-[140px] truncate hidden md:inline">
+                <span className="hidden max-w-[140px] truncate md:inline">
                   {user.name || user.email}
                 </span>
               </button>
             </div>
           </header>
 
-          {/* Main Rounded Workspace Canvas (Full Width Edge-to-Edge) */}
+          {/* Main Rounded Workspace Canvas */}
           <main
             className={`min-w-0 flex-1 bg-white dark:bg-[#131314] lg:mb-3.5 lg:mr-3.5 lg:rounded-2xl lg:border lg:border-neutral-200/80 dark:lg:border-neutral-800/90 ${
               noPadding
@@ -714,12 +723,64 @@ export default function AppShell({
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Floating '+' Button (100% Google Drive Style) */}
+      {!hideMobileFab && (
+        <button
+          type="button"
+          onClick={() => setMobileNewSheetOpen(true)}
+          aria-label="Buat baru atau upload"
+          className="fixed bottom-20 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#c2e7ff] text-[#001d35] shadow-lg transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-[#004a77] dark:text-[#c2e7ff] lg:hidden"
+        >
+          <FiPlus size={24} />
+        </button>
+      )}
+
+      {/* Mobile '+ Baru' Action Sheet */}
+      <Modal
+        open={mobileNewSheetOpen}
+        onClose={() => setMobileNewSheetOpen(false)}
+        title="Buat Baru"
+      >
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNewSheetOpen(false);
+              fileInputRef.current?.click();
+            }}
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          >
+            <FiUpload size={18} className="text-blue-600 dark:text-blue-400" />
+            <span>Upload file</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleTriggerNewFolder}
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          >
+            <FiFolderPlus size={18} className="text-neutral-700 dark:text-neutral-300" />
+            <span>Folder baru</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNewSheetOpen(false);
+              router.push("/channels?create=1");
+            }}
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          >
+            <FiHash size={18} className="text-blue-600 dark:text-blue-400" />
+            <span>Buat channel publik</span>
+          </button>
+        </div>
+      </Modal>
+
+      {/* Mobile Bottom Navigation — Strictly 4 Primary Tabs (No Drawer Duplicates!) */}
       <nav
         aria-label="Navigasi mobile"
-        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-neutral-200 bg-white px-1 py-1 dark:border-neutral-800 dark:bg-[#1b1b1d] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-neutral-200 bg-white px-2 py-1 dark:border-neutral-800 dark:bg-[#1b1b1d] lg:hidden"
       >
-        {navItems.map((item) => {
+        {mobileBottomItems.map((item) => {
           const active =
             pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
@@ -728,16 +789,28 @@ export default function AppShell({
               key={item.href}
               href={item.href}
               prefetch
-              className={`relative flex min-h-[48px] min-w-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                active
-                  ? "text-blue-700 dark:text-blue-400"
-                  : "text-neutral-600 dark:text-neutral-400"
-              }`}
+              className="relative flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <Icon size={17} />
-              <span className="truncate">{item.mobileLabel}</span>
+              <span
+                className={`flex h-7 w-14 items-center justify-center rounded-full transition-colors ${
+                  active
+                    ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                    : "text-neutral-600 dark:text-neutral-400"
+                }`}
+              >
+                <Icon size={17} />
+              </span>
+              <span
+                className={
+                  active
+                    ? "font-semibold text-neutral-900 dark:text-neutral-100"
+                    : "text-neutral-600 dark:text-neutral-400"
+                }
+              >
+                {item.label}
+              </span>
               {item.badge > 0 && (
-                <span className="absolute right-2 top-1 rounded-full bg-blue-600 px-1.5 text-[10px] font-semibold text-white">
+                <span className="absolute right-4 top-0.5 rounded-full bg-blue-600 px-1.5 text-[10px] font-semibold text-white">
                   {item.badge}
                 </span>
               )}
