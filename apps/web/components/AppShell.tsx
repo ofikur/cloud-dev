@@ -338,54 +338,57 @@ export default function AppShell({
         onChange={handleFileChange}
       />
 
-      {/* Mobile Header — 100% Google Drive Mobile Pill ([☰ Telusuri di CloudODev Avatar]) */}
-      <header className="sticky top-0 z-30 bg-[#f8fafd] px-3 py-2.5 dark:bg-[#1b1b1d] lg:hidden">
+      {/* Mobile Header — 3 separate controls ([☰]  ( Search Pill )  [Avatar]) matching Drive Mobile */}
+      <header className="sticky top-0 z-30 flex items-center gap-2.5 bg-[#f8fafd] px-3 py-2.5 dark:bg-[#1b1b1d] lg:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen(true)}
+          aria-label="Buka menu samping"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-200 dark:hover:bg-neutral-800"
+        >
+          <FiMenu size={21} />
+        </button>
+
         <form
           onSubmit={handleGlobalSearchSubmit}
-          className="flex h-12 w-full items-center gap-1.5 rounded-full bg-[#e9eef6] px-2 shadow-sm dark:bg-[#28292c]"
+          className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[#e9eef6] px-4 focus-within:ring-1 focus-within:ring-neutral-300 dark:bg-[#28292c] dark:focus-within:ring-neutral-700"
         >
-          <button
-            type="button"
-            onClick={() => setMobileDrawerOpen(true)}
-            aria-label="Buka menu samping"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-200 dark:hover:bg-neutral-700"
-          >
-            <FiMenu size={20} />
-          </button>
-
+          <FiSearch
+            size={16}
+            className="shrink-0 text-neutral-600 dark:text-neutral-400"
+          />
           <input
             type="search"
             value={currentSearch}
             onChange={(e) => handleSearchInput(e.target.value)}
             placeholder={searchPlaceholder}
-            className="min-w-0 flex-1 bg-transparent px-1 text-sm text-neutral-900 placeholder:text-neutral-600 focus:outline-none dark:text-neutral-100 dark:placeholder:text-neutral-400"
+            className="min-w-0 flex-1 bg-transparent text-sm text-neutral-900 placeholder:text-neutral-600 focus:outline-none dark:text-neutral-100 dark:placeholder:text-neutral-400"
           />
-
           {currentSearch && (
             <button
               type="button"
               onClick={() => handleSearchInput("")}
               aria-label="Bersihkan pencarian"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-700"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-700"
             >
-              <FiX size={16} />
+              <FiX size={15} />
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => setProfileMenuOpen((v) => !v)}
-            aria-label="Profil akun Google"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-700"
-          >
-            <ProfileAvatar
-              avatarUrl={avatarSrc}
-              name={user.name}
-              email={user.email}
-              sizeClass="h-8 w-8"
-            />
-          </button>
         </form>
+
+        <button
+          type="button"
+          onClick={() => setProfileMenuOpen((v) => !v)}
+          aria-label="Profil akun Google"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
+        >
+          <ProfileAvatar
+            avatarUrl={avatarSrc}
+            name={user.name}
+            email={user.email}
+            sizeClass="h-9 w-9"
+          />
+        </button>
       </header>
 
       {/* Mobile Slide-Out Drawer — Strictly Non-Bottom Utilities (Sampah, Admin, Upload, Theme, Storage) */}
@@ -716,8 +719,8 @@ export default function AppShell({
 
         {/* Right Full-Width Workspace Column */}
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Desktop Top Drive Search & Profile Bar */}
-          <header className="hidden h-16 shrink-0 items-center justify-between gap-4 px-5 lg:flex">
+          {/* Desktop Top Drive Search & Profile Bar (flush left & right with main panel below) */}
+          <header className="hidden h-16 shrink-0 items-center justify-between gap-4 pl-0 pr-3.5 lg:flex">
             <form
               onSubmit={handleGlobalSearchSubmit}
               className="flex h-11 w-full max-w-2xl items-center gap-2.5 rounded-full bg-[#e9eef6] px-4 transition focus-within:bg-white focus-within:shadow focus-within:ring-1 focus-within:ring-neutral-300 dark:bg-[#28292c] dark:focus-within:bg-[#1f2023] dark:focus-within:ring-neutral-700"
