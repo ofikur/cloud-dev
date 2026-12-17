@@ -13,7 +13,19 @@ export interface PreviewTarget {
   mime_type: string;
   media_kind: string;
   size_bytes: number;
-  source?: "file" | "transfer";
+  source?: "file" | "transfer" | "channel";
+  channelId?: string;
+}
+
+function buildPreviewEndpoint(target: PreviewTarget, inline: boolean): string {
+  const query = inline ? "?inline=true" : "";
+  if (target.source === "transfer") {
+    return `/api/transfers/${target.id}/download-token${query}`;
+  }
+  if (target.source === "channel" && target.channelId) {
+    return `/api/channels/${target.channelId}/posts/${target.id}/download-token${query}`;
+  }
+  return `/api/files/${target.id}/download-token${query}`;
 }
 
 interface PreviewModalProps {
@@ -43,10 +55,7 @@ export default function PreviewModal({ target, onClose }: PreviewModalProps) {
       setTextContent(null);
 
       try {
-        const endpoint =
-          target.source === "transfer"
-            ? `/api/transfers/${target.id}/download-token?inline=true`
-            : `/api/files/${target.id}/download-token?inline=true`;
+        const endpoint = buildPreviewEndpoint(target, true);
 
         const res = await fetch(endpoint, { cache: "no-store" });
         const json = await res.json();
@@ -88,10 +97,7 @@ export default function PreviewModal({ target, onClose }: PreviewModalProps) {
 
   const handleDownloadOriginal = async () => {
     if (!target) return;
-    const endpoint =
-      target.source === "transfer"
-        ? `/api/transfers/${target.id}/download-token`
-        : `/api/files/${target.id}/download-token`;
+    const endpoint = buildPreviewEndpoint(target, false);
 
     const res = await fetch(endpoint, { cache: "no-store" });
     const json = await res.json();

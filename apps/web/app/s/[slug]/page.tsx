@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FiDownload, FiEye, FiFile, FiLock, FiMoon, FiSun } from "react-icons/fi";
 import { isUnsafeInlineFile } from "@ofikur-cloud/shared";
 
+import CloudODevLogo from "@/components/CloudODevLogo";
 import { useThemeMode } from "@/components/Providers";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
@@ -97,9 +98,7 @@ export default function PublicSharePage({
     <main className="flex min-h-screen flex-col items-center justify-center bg-[#fafafa] px-4 py-10 text-neutral-900 dark:bg-[#121212] dark:text-neutral-100">
       <div className="w-full max-w-xl rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-[#18181b] sm:p-8">
         <div className="mb-6 flex items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
-          <span className="text-sm font-semibold tracking-tight">
-            cloud.ofikur.dev
-          </span>
+          <CloudODevLogo size="sm" />
           <button
             type="button"
             onClick={toggleTheme}

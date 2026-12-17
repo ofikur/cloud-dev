@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { FiLock, FiMoon, FiSun } from "react-icons/fi";
 
+import CloudODevLogo from "@/components/CloudODevLogo";
 import OAuthButtons from "@/components/OAuthButtons";
 import { useThemeMode } from "@/components/Providers";
 import { useCloudSession } from "@/lib/useCloudSession";
@@ -29,11 +30,10 @@ function LoginContent() {
       <div className="w-full max-w-md rounded-xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-[#18181b] sm:p-8">
         <div className="mb-6 flex items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">
-              cloud.ofikur.dev
-            </h1>
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              Penyimpanan foto, dokumen, dan kirim file antar pengguna.
+            <h1 className="sr-only">CloudODev</h1>
+            <CloudODevLogo size="lg" showSubtitle />
+            <p className="mt-2.5 text-sm text-neutral-600 dark:text-neutral-400">
+              Penyimpanan foto lossless, dokumen, channel publik, dan kirim antar pengguna.
             </p>
           </div>
           <button

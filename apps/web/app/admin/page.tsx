@@ -107,7 +107,7 @@ export default function AdminPage() {
         <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center dark:border-neutral-800 dark:bg-[#18181b]">
           <h1 className="text-base font-semibold">Akses Dibatasi</h1>
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-            Halaman ini hanya tersedia untuk admin `cloud.ofikur.dev`.
+            Halaman ini hanya tersedia untuk admin CloudODev.
           </p>
           <Link
             href="/drive"

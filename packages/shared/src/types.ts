@@ -2,6 +2,7 @@ export type UserRole = "admin" | "member";
 export type MediaKind = "photo" | "video" | "audio" | "document" | "other";
 export type TransferStatus = "pending" | "saved" | "expired" | "revoked";
 export type UploadSessionStatus = "pending" | "completed" | "aborted" | "expired";
+export type ChannelMemberRole = "owner" | "admin" | "member";
 
 export interface CloudUser {
   id: string;
@@ -118,4 +119,66 @@ export interface ChunkAckPayload {
   plainSize: number;
   encryptedSize: number;
   exp: number;
+}
+
+export interface ChannelUserSummary {
+  id: string;
+  email: string;
+  name: string | null;
+  avatar_url: string | null;
+}
+
+export interface CloudChannelItem {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  owner_id: string;
+  invite_code: string;
+  allow_member_post: boolean;
+  created_at: string;
+  updated_at: string;
+  my_role: ChannelMemberRole;
+  member_count: number;
+  post_count: number;
+  last_post_at: string | null;
+}
+
+export interface CloudChannelMemberItem {
+  id: string;
+  channel_id: string;
+  user_id: string;
+  role: ChannelMemberRole;
+  invited_by: string | null;
+  joined_at: string;
+  user: ChannelUserSummary | null;
+}
+
+export interface CloudChannelInviteItem {
+  id: string;
+  channel_id: string;
+  code: string;
+  invited_email: string | null;
+  invited_by: string | null;
+  max_uses: number;
+  used_count: number;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface CloudChannelPostItem {
+  id: string;
+  channel_id: string;
+  sender_id: string;
+  message: string | null;
+  source_file_id: string | null;
+  storage_object_id: string | null;
+  file_name: string | null;
+  mime_type: string | null;
+  media_kind: MediaKind | null;
+  size_bytes: number | null;
+  thumbnail_path: string | null;
+  thumbnail_url?: string | null;
+  created_at: string;
+  sender: ChannelUserSummary | null;
 }

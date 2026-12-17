@@ -1,27 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  FiCheck,
   FiChevronRight,
   FiDownload,
   FiEdit2,
   FiEye,
-  FiFile,
   FiFolder,
   FiFolderPlus,
-  FiHome,
+  FiGrid,
+  FiHash,
+  FiHardDrive,
+  FiInfo,
   FiLink,
+  FiList,
+  FiMoreVertical,
   FiSearch,
   FiSend,
   FiStar,
   FiTrash2,
   FiUpload,
+  FiX,
 } from "react-icons/fi";
 import { CloudFileItem, FolderItem } from "@ofikur-cloud/shared";
 
 import AppShell from "@/components/AppShell";
+import FileTypeBadge from "@/components/FileTypeBadge";
 import Modal from "@/components/Modal";
 import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
+import SendToChannelModal from "@/components/SendToChannelModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import ShareLinkModal from "@/components/ShareLinkModal";
 import { formatBytes, formatDateTime } from "@/lib/format";
@@ -31,7 +40,15 @@ interface DriveFileRow extends CloudFileItem {
   thumbnail_url?: string | null;
 }
 
-export default function DrivePage() {
+type SortKey = "newest" | "name" | "size";
+type TypeFilter = "all" | "photo" | "document" | "video" | "audio";
+
+function DriveContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialQuery = searchParams.get("q") ?? "";
+  const openNewFolderParam = searchParams.get("newFolder") === "1";
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { enqueueFiles, revision } = useUploadStore();
 
@@ -39,14 +56,20 @@ export default function DrivePage() {
   const [breadcrumbs, setBreadcrumbs] = useState<Array<{ id: string; name: string }>>([]);
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [files, setFiles] = useState<DriveFileRow[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [starredOnly, setStarredOnly] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [sortBy, setSortBy] = useState<SortKey>("newest");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  const [showInspector, setShowInspector] = useState(false);
+  const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
+  const [openMenuFileId, setOpenMenuFileId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draggingOver, setDraggingOver] = useState(false);
 
-  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(openNewFolderParam);
   const [newFolderName, setNewFolderName] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
 
@@ -59,7 +82,29 @@ export default function DrivePage() {
 
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [sendTarget, setSendTarget] = useState<{ id: string; name: string } | null>(null);
+  const [channelTarget, setChannelTarget] = useState<{ id: string; name: string } | null>(null);
   const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
+
+  useEffect(() => {
+    if (openNewFolderParam) {
+      setNewFolderOpen(true);
+      router.replace("/drive");
+    }
+  }, [openNewFolderParam, router]);
+
+  useEffect(() => {
+    const qParam = searchParams.get("q");
+    if (qParam !== null) {
+      setSearchQuery(qParam);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!openMenuFileId) return;
+    const closeMenu = () => setOpenMenuFileId(null);
+    window.addEventListener("click", closeMenu);
+    return () => window.removeEventListener("click", closeMenu);
+  }, [openMenuFileId]);
 
   const loadDrive = useCallback(async () => {
     setLoading(true);
@@ -72,6 +117,7 @@ export default function DrivePage() {
       const fileParams = new URLSearchParams();
       if (starredOnly) fileParams.set("starred", "true");
       else if (searchQuery.trim()) fileParams.set("q", searchQuery.trim());
+      else if (typeFilter !== "all") fileParams.set("mediaKind", typeFilter);
       else if (folderId) fileParams.set("folderId", folderId);
 
       const [folderRes, fileRes] = await Promise.all([
@@ -98,7 +144,7 @@ export default function DrivePage() {
     } finally {
       setLoading(false);
     }
-  }, [folderId, searchQuery, starredOnly]);
+  }, [folderId, searchQuery, starredOnly, typeFilter]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -106,6 +152,35 @@ export default function DrivePage() {
     }, searchQuery ? 200 : 0);
     return () => clearTimeout(timer);
   }, [loadDrive, revision, searchQuery]);
+
+  const displayedFiles = useMemo(() => {
+    const filtered = files.filter((f) => {
+      if (typeFilter !== "all" && f.media_kind !== typeFilter) return false;
+      if (starredOnly && !f.is_starred) return false;
+      if (searchQuery.trim()) {
+        return f.name.toLowerCase().includes(searchQuery.trim().toLowerCase());
+      }
+      return true;
+    });
+
+    const sorted = [...filtered];
+    if (sortBy === "name") {
+      sorted.sort((a, b) => a.name.localeCompare(b.name, "id"));
+    } else if (sortBy === "size") {
+      sorted.sort((a, b) => Number(b.size_bytes) - Number(a.size_bytes));
+    } else {
+      sorted.sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      );
+    }
+    return sorted;
+  }, [files, searchQuery, sortBy, starredOnly, typeFilter]);
+
+  const selectedFile = useMemo(
+    () => displayedFiles.find((f) => f.id === selectedFileId) ?? null,
+    [displayedFiles, selectedFileId],
+  );
 
   const handleCreateFolder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,6 +244,7 @@ export default function DrivePage() {
       body: JSON.stringify({ isTrashed: true }),
     });
     if (res.ok) {
+      if (selectedFileId === id) setSelectedFileId(null);
       await loadDrive();
     }
   };
@@ -192,12 +268,28 @@ export default function DrivePage() {
     }
   };
 
-  const showingFiltered = Boolean(searchQuery.trim() || starredOnly);
+  const showingFiltered = Boolean(
+    searchQuery.trim() || starredOnly || typeFilter !== "all",
+  );
+
+  const filterChips: Array<{ id: TypeFilter; label: string }> = [
+    { id: "all", label: "Semua Jenis" },
+    { id: "photo", label: "Foto" },
+    { id: "document", label: "Dokumen" },
+    { id: "video", label: "Video" },
+    { id: "audio", label: "Audio" },
+  ];
 
   return (
-    <AppShell activeFolderId={folderId}>
+    <AppShell
+      activeFolderId={folderId}
+      searchValue={searchQuery}
+      onSearchChange={setSearchQuery}
+      searchPlaceholder="Telusuri file atau folder di Drive"
+      onNewFolder={() => setNewFolderOpen(true)}
+    >
       <div
-        className="relative space-y-5"
+        className="relative flex min-h-full gap-5"
         onDragOver={(e) => {
           e.preventDefault();
           setDraggingOver(true);
@@ -221,7 +313,7 @@ export default function DrivePage() {
 
         {draggingOver && (
           <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-blue-600/15 backdrop-blur-[1px]">
-            <div className="rounded-xl border-2 border-dashed border-blue-600 bg-white px-8 py-6 text-center shadow-lg dark:bg-[#18181b]">
+            <div className="rounded-2xl border-2 border-dashed border-blue-600 bg-white px-8 py-6 text-center shadow-xl dark:bg-[#28292c]">
               <p className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
                 Lepaskan file untuk langsung mengunggah
               </p>
@@ -232,318 +324,763 @@ export default function DrivePage() {
           </div>
         )}
 
-        {/* Header & Actions */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">Drive</h1>
-            <nav aria-label="Breadcrumb folder" className="mt-1 flex flex-wrap items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400">
+        {/* Main Drive Canvas */}
+        <div className="min-w-0 flex-1 space-y-5">
+          {/* Drive Top Breadcrumb & View Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <nav
+              aria-label="Breadcrumb Drive"
+              className="flex flex-wrap items-center gap-1"
+            >
               <button
                 type="button"
                 onClick={() => {
                   setStarredOnly(false);
+                  setTypeFilter("all");
                   setSearchQuery("");
                   setFolderId(null);
                 }}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded px-1.5 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-full px-3 text-lg font-medium tracking-tight text-neutral-900 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-100 dark:hover:bg-neutral-800"
               >
-                <FiHome size={13} />
-                <span>Root</span>
+                <FiHardDrive size={19} className="text-blue-600 dark:text-blue-400" />
+                <span>Drive Saya</span>
               </button>
               {breadcrumbs.map((crumb) => (
                 <span key={crumb.id} className="inline-flex items-center gap-1">
-                  <FiChevronRight size={13} />
+                  <FiChevronRight size={17} className="text-neutral-500" />
                   <button
                     type="button"
                     onClick={() => {
                       setStarredOnly(false);
+                      setTypeFilter("all");
                       setSearchQuery("");
                       setFolderId(crumb.id);
                     }}
-                    className="min-h-[32px] rounded px-1.5 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
+                    className="min-h-[40px] rounded-full px-3 text-lg font-medium tracking-tight text-neutral-900 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-100 dark:hover:bg-neutral-800"
                   >
                     {crumb.name}
                   </button>
                 </span>
               ))}
             </nav>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setNewFolderOpen(true)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-neutral-300 bg-white px-3.5 text-sm font-medium text-neutral-800 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#1e1f20] dark:text-neutral-200 dark:hover:bg-neutral-800"
+              >
+                <FiFolderPlus size={15} />
+                <span>Folder Baru</span>
+              </button>
+
+              {/* Segmented List / Grid Toggle (100% Google Drive Style) */}
+              <div
+                role="group"
+                aria-label="Mode tampilan"
+                className="inline-flex overflow-hidden rounded-full border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-[#1e1f20]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  aria-label="Tampilan daftar"
+                  aria-pressed={viewMode === "list"}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 px-3 text-xs font-medium transition-colors ${
+                    viewMode === "list"
+                      ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                      : "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                  }`}
+                >
+                  {viewMode === "list" && <FiCheck size={13} />}
+                  <FiList size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
+                  aria-label="Tampilan petak"
+                  aria-pressed={viewMode === "grid"}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 border-l border-neutral-300 px-3 text-xs font-medium transition-colors dark:border-neutral-700 ${
+                    viewMode === "grid"
+                      ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                      : "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                  }`}
+                >
+                  {viewMode === "grid" && <FiCheck size={13} />}
+                  <FiGrid size={15} />
+                </button>
+              </div>
+
+              {/* Detail Inspector Toggle */}
+              <button
+                type="button"
+                onClick={() => setShowInspector((prev) => !prev)}
+                aria-label="Tampilkan panel detail"
+                aria-pressed={showInspector}
+                title="Detail file"
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  showInspector
+                    ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                    : "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                }`}
+              >
+                <FiInfo size={18} />
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setNewFolderOpen(true)}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 text-sm font-medium text-neutral-800 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#18181b] dark:text-neutral-200 dark:hover:bg-neutral-800"
-            >
-              <FiFolderPlus size={16} />
-              <span>Folder Baru</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              <FiUpload size={16} />
-              <span>Upload</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Search & Filter Bar */}
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="relative flex-1">
+          {/* Mobile Search Input (< lg) */}
+          <div className="relative lg:hidden">
             <FiSearch
               size={16}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500"
             />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama dokumen atau foto..."
-              className="min-h-[44px] w-full rounded-lg border border-neutral-300 bg-white pl-9 pr-3 text-sm text-neutral-900 placeholder:text-neutral-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#18181b] dark:text-neutral-100"
+              placeholder="Telusuri file di Drive..."
+              className="min-h-[44px] w-full rounded-full border border-neutral-300 bg-[#e9eef6] pl-10 pr-4 text-sm text-neutral-900 placeholder:text-neutral-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-100"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => setStarredOnly((v) => !v)}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-3.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-              starredOnly
-                ? "border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-400 dark:bg-blue-950/40 dark:text-blue-300"
-                : "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#18181b] dark:text-neutral-200 dark:hover:bg-neutral-800"
-            }`}
-          >
-            <FiStar size={15} />
-            <span>Berbintang</span>
-          </button>
-        </div>
 
-        {/* Data States */}
-        {loading && (
-          <div className="rounded-xl border border-neutral-200 bg-white p-8 text-center text-sm text-neutral-600 dark:border-neutral-800 dark:bg-[#18181b] dark:text-neutral-400">
-            Memuat daftar folder dan file...
+          {/* Google Drive Filter Chips Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {filterChips.map((chip) => {
+                const active = typeFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setTypeFilter(chip.id)}
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                      active
+                        ? "border-blue-300 bg-[#c2e7ff] text-[#001d35] dark:border-blue-700 dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                        : "border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#1e1f20] dark:text-neutral-300 dark:hover:bg-neutral-800"
+                    }`}
+                  >
+                    {active && <FiCheck size={12} />}
+                    <span>{chip.label}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setStarredOnly((v) => !v)}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                  starredOnly
+                    ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                    : "border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#1e1f20] dark:text-neutral-300 dark:hover:bg-neutral-800"
+                }`}
+              >
+                <FiStar size={13} />
+                <span>Berbintang</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="drive-sort" className="text-xs text-neutral-600 dark:text-neutral-400">
+                Urutkan:
+              </label>
+              <select
+                id="drive-sort"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+                className="min-h-[34px] rounded-lg border border-neutral-300 bg-white px-2.5 text-xs font-medium text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#1e1f20] dark:text-neutral-200"
+              >
+                <option value="newest">Terbaru diubah</option>
+                <option value="name">Nama (A-Z)</option>
+                <option value="size">Ukuran terbesar</option>
+              </select>
+            </div>
           </div>
-        )}
 
-        {!loading && error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center dark:border-red-900/60 dark:bg-red-950/40">
-            <p className="text-sm font-medium text-red-700 dark:text-red-400">
-              {error}
-            </p>
-            <button
-              type="button"
-              onClick={loadDrive}
-              className="mt-3 min-h-[44px] rounded-lg border border-red-300 bg-white px-4 text-sm font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-[#18181b] dark:text-red-300"
-            >
-              Coba Lagi
-            </button>
-          </div>
-        )}
+          {/* Loading / Error / Empty States */}
+          {loading && (
+            <div className="rounded-xl border border-neutral-200 bg-[#f8fafd] p-10 text-center text-sm text-neutral-600 dark:border-neutral-800 dark:bg-[#1b1b1d] dark:text-neutral-400">
+              Memuat isi Drive Saya...
+            </div>
+          )}
 
-        {!loading && !error && (showingFiltered ? files.length === 0 : folders.length === 0 && files.length === 0) && (
-          <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-8 text-center dark:border-neutral-700 dark:bg-[#18181b]">
-            <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-              {showingFiltered
-                ? "Tidak ada file yang cocok dengan pencarian atau filter."
-                : "Folder ini masih kosong."}
-            </p>
-            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-              {showingFiltered
-                ? "Coba kata kunci lain atau matikan filter berbintang."
-                : "Seret dan lepas file ke halaman ini, atau klik tombol Upload untuk menyimpan dokumen atau foto."}
-            </p>
-            {!showingFiltered && (
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                >
-                  <FiUpload size={16} />
-                  <span>Upload File Pertama</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNewFolderOpen(true)}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-                >
-                  <FiFolderPlus size={16} />
-                  <span>Buat Folder</span>
-                </button>
+          {!loading && error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center dark:border-red-900/60 dark:bg-red-950/40">
+              <p className="text-sm font-medium text-red-700 dark:text-red-400">
+                {error}
+              </p>
+              <button
+                type="button"
+                onClick={loadDrive}
+                className="mt-3 min-h-[44px] rounded-full border border-red-300 bg-white px-5 text-sm font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-[#1e1f20] dark:text-red-300"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+
+          {!loading &&
+            !error &&
+            (showingFiltered
+              ? displayedFiles.length === 0
+              : folders.length === 0 && displayedFiles.length === 0) && (
+              <div className="rounded-2xl border border-dashed border-neutral-300 bg-[#f8fafd] px-6 py-12 text-center dark:border-neutral-700 dark:bg-[#1b1b1d]">
+                <p className="text-base font-medium text-neutral-900 dark:text-neutral-100">
+                  {showingFiltered
+                    ? "Tidak ada file yang cocok dengan filter ini."
+                    : "Folder ini masih kosong"}
+                </p>
+                <p className="mt-1.5 text-sm text-neutral-600 dark:text-neutral-400">
+                  {showingFiltered
+                    ? "Coba ubah kata kunci pencarian atau pilih Semua Jenis."
+                    : "Seret dan lepas file ke mana saja di halaman ini, atau klik tombol Upload."}
+                </p>
+                {!showingFiltered && (
+                  <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-blue-600 px-5 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <FiUpload size={16} />
+                      <span>Upload File Pertama</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewFolderOpen(true)}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-neutral-300 bg-white px-5 text-sm font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#28292c] dark:hover:bg-neutral-800"
+                    >
+                      <FiFolderPlus size={16} />
+                      <span>Buat Folder</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        )}
 
-        {/* Folders Grid */}
-        {!loading && !error && !showingFiltered && folders.length > 0 && (
-          <section aria-label="Daftar folder" className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-              Folder
-            </h2>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {folders.map((folder) => (
-                <div
-                  key={folder.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-[#18181b]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setFolderId(folder.id)}
-                    className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 text-left hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-blue-400"
+          {/* Folders Section (Multi-column Google Drive Tiles) */}
+          {!loading && !error && !showingFiltered && folders.length > 0 && (
+            <section aria-label="Daftar folder" className="space-y-2.5">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                Folder ({folders.length})
+              </h2>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                {folders.map((folder) => (
+                  <div
+                    key={folder.id}
+                    className="group flex items-center justify-between gap-1.5 rounded-xl bg-[#f0f4f9] px-3 py-2 transition-colors hover:bg-[#e3e9f1] dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2e]"
                   >
-                    <FiFolder
-                      size={18}
-                      className="shrink-0 text-blue-600 dark:text-blue-400"
-                    />
-                    <span className="truncate text-sm font-medium">{folder.name}</span>
-                  </button>
-                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => {
-                        setRenameTarget({
-                          kind: "folder",
-                          id: folder.id,
-                          name: folder.name,
-                        });
-                        setRenameValue(folder.name);
-                      }}
-                      aria-label={`Ubah nama folder ${folder.name}`}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                      onClick={() => setFolderId(folder.id)}
+                      className="flex min-h-[40px] min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
                     >
-                      <FiEdit2 size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleTrashItem("folder", folder.id)}
-                      aria-label={`Pindahkan folder ${folder.name} ke sampah`}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-red-700 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-red-400 dark:hover:bg-red-950/40"
-                    >
-                      <FiTrash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Files List (Reflows cleanly across mobile & desktop) */}
-        {!loading && !error && files.length > 0 && (
-          <section aria-label="Daftar file" className="space-y-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
-              File ({files.length})
-            </h2>
-            <div className="divide-y divide-neutral-200 overflow-hidden rounded-xl border border-neutral-200 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-[#18181b]">
-              {files.map((file) => (
-                <div
-                  key={file.id}
-                  className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTarget(file)}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  >
-                    {file.thumbnail_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={file.thumbnail_url}
-                        alt=""
-                        className="h-11 w-11 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-800"
+                      <FiFolder
+                        size={18}
+                        className="shrink-0 fill-neutral-500/30 text-neutral-700 dark:fill-neutral-400/20 dark:text-neutral-300"
                       />
-                    ) : (
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
-                        <FiFile size={18} />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                        {file.name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-400">
-                        {formatBytes(file.size_bytes)} · {formatDateTime(file.created_at)}
-                      </p>
+                      <span className="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
+                        {folder.name}
+                      </span>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenameTarget({
+                            kind: "folder",
+                            id: folder.id,
+                            name: folder.name,
+                          });
+                          setRenameValue(folder.name);
+                        }}
+                        aria-label={`Ubah nama folder ${folder.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/80 dark:text-neutral-400 dark:hover:bg-neutral-700"
+                      >
+                        <FiEdit2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleTrashItem("folder", folder.id)}
+                        aria-label={`Pindahkan folder ${folder.name} ke sampah`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-red-700 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-950/60"
+                      >
+                        <FiTrash2 size={14} />
+                      </button>
                     </div>
-                  </button>
-
-                  <div className="flex flex-wrap items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setPreviewTarget(file)}
-                      aria-label={`Preview ${file.name}`}
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
-                    >
-                      <FiEye size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDirectDownload(file.id)}
-                      aria-label={`Download ${file.name}`}
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
-                    >
-                      <FiDownload size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSendTarget({ id: file.id, name: file.name })}
-                      aria-label={`Kirim ${file.name} ke user lain`}
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
-                    >
-                      <FiSend size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShareTarget({ id: file.id, name: file.name })}
-                      aria-label={`Bagikan link ${file.name}`}
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
-                    >
-                      <FiLink size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleStar(file)}
-                      aria-label={
-                        file.is_starred
-                          ? `Hapus bintang ${file.name}`
-                          : `Beri bintang ${file.name}`
-                      }
-                      className={`inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 ${
-                        file.is_starred
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-neutral-700 dark:text-neutral-300"
-                      }`}
-                    >
-                      <FiStar size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenameTarget({
-                          kind: "file",
-                          id: file.id,
-                          name: file.name,
-                        });
-                        setRenameValue(file.name);
-                      }}
-                      aria-label={`Ubah nama ${file.name}`}
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
-                    >
-                      <FiEdit2 size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleTrashItem("file", file.id)}
-                      aria-label={`Pindahkan ${file.name} ke sampah`}
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-red-700 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-red-400 dark:hover:bg-red-950/40"
-                    >
-                      <FiTrash2 size={16} />
-                    </button>
                   </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Files Section */}
+          {!loading && !error && displayedFiles.length > 0 && (
+            <section aria-label="Daftar file" className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
+                  File ({displayedFiles.length})
+                </h2>
+              </div>
+
+              {viewMode === "list" ? (
+                /* 100% Google Drive Table View */
+                <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-800">
+                  <table className="w-full border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-neutral-200 text-xs font-semibold text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
+                        <th className="py-2.5 pl-4 pr-3">Nama</th>
+                        <th className="hidden py-2.5 px-3 md:table-cell">Pemilik</th>
+                        <th className="hidden py-2.5 px-3 sm:table-cell">Terakhir diubah</th>
+                        <th className="hidden py-2.5 px-3 lg:table-cell">Ukuran file</th>
+                        <th className="py-2.5 pl-3 pr-4 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-200/80 dark:divide-neutral-800/80">
+                      {displayedFiles.map((file) => {
+                        const isSelected = selectedFileId === file.id;
+                        const menuOpen = openMenuFileId === file.id;
+                        return (
+                          <tr
+                            key={file.id}
+                            onClick={() => setSelectedFileId(file.id)}
+                            onDoubleClick={() => setPreviewTarget(file)}
+                            className={`cursor-pointer transition-colors ${
+                              isSelected
+                                ? "bg-[#e8f0fe] dark:bg-[#004a77]/35"
+                                : "hover:bg-[#f0f4f9]/75 dark:hover:bg-[#1e1f20]"
+                            }`}
+                          >
+                            <td className="py-2.5 pl-4 pr-3">
+                              <div className="flex min-w-0 items-center gap-3">
+                                {file.thumbnail_url ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={file.thumbnail_url}
+                                    alt=""
+                                    className="h-8 w-8 shrink-0 rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
+                                  />
+                                ) : (
+                                  <FileTypeBadge
+                                    name={file.name}
+                                    mimeType={file.mime_type}
+                                    mediaKind={file.media_kind}
+                                  />
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPreviewTarget(file);
+                                    }}
+                                    className="block max-w-full truncate text-left text-sm font-medium text-neutral-900 hover:text-blue-700 focus-visible:outline-none focus-visible:underline dark:text-neutral-100 dark:hover:text-blue-400"
+                                  >
+                                    {file.name}
+                                  </button>
+                                  <p className="mt-0.5 text-xs text-neutral-500 sm:hidden">
+                                    {formatBytes(file.size_bytes)} · {formatDateTime(file.created_at)}
+                                  </p>
+                                </div>
+                                {file.is_starred && (
+                                  <FiStar
+                                    size={14}
+                                    className="shrink-0 fill-amber-400 text-amber-500"
+                                    aria-label="Berbintang"
+                                  />
+                                )}
+                              </div>
+                            </td>
+                            <td className="hidden whitespace-nowrap py-2.5 px-3 text-xs text-neutral-600 dark:text-neutral-400 md:table-cell">
+                              Saya
+                            </td>
+                            <td className="hidden whitespace-nowrap py-2.5 px-3 text-xs text-neutral-600 dark:text-neutral-400 sm:table-cell">
+                              {formatDateTime(file.updated_at || file.created_at)}
+                            </td>
+                            <td className="hidden whitespace-nowrap py-2.5 px-3 text-xs text-neutral-600 dark:text-neutral-400 lg:table-cell">
+                              {formatBytes(file.size_bytes)}
+                            </td>
+                            <td
+                              className="py-2 pl-2 pr-3 text-right"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="relative inline-flex items-center justify-end gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDirectDownload(file.id)}
+                                  title="Download Asli"
+                                  aria-label={`Download ${file.name}`}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/80 dark:text-neutral-300 dark:hover:bg-neutral-700"
+                                >
+                                  <FiDownload size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setChannelTarget({ id: file.id, name: file.name })
+                                  }
+                                  title="Kirim ke Channel Publik"
+                                  aria-label={`Kirim ${file.name} ke channel`}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-blue-700 hover:bg-blue-100/80 dark:text-blue-400 dark:hover:bg-blue-950/60"
+                                >
+                                  <FiHash size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setShareTarget({ id: file.id, name: file.name })
+                                  }
+                                  title="Bagikan Link Publik"
+                                  aria-label={`Bagikan link ${file.name}`}
+                                  className="hidden h-9 w-9 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/80 sm:inline-flex dark:text-neutral-300 dark:hover:bg-neutral-700"
+                                >
+                                  <FiLink size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenMenuFileId(menuOpen ? null : file.id)
+                                  }
+                                  aria-label={`Menu lainnya untuk ${file.name}`}
+                                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/80 dark:text-neutral-300 dark:hover:bg-neutral-700"
+                                >
+                                  <FiMoreVertical size={15} />
+                                </button>
+
+                                {menuOpen && (
+                                  <div className="absolute right-0 top-10 z-30 w-52 rounded-xl border border-neutral-200 bg-white py-1.5 text-left shadow-xl dark:border-neutral-700 dark:bg-[#28292c]">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuFileId(null);
+                                        setPreviewTarget(file);
+                                      }}
+                                      className="flex min-h-[38px] w-full items-center gap-2.5 px-3.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-700"
+                                    >
+                                      <FiEye size={14} />
+                                      <span>Pratinjau</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuFileId(null);
+                                        setSendTarget({ id: file.id, name: file.name });
+                                      }}
+                                      className="flex min-h-[38px] w-full items-center gap-2.5 px-3.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-700"
+                                    >
+                                      <FiSend size={14} />
+                                      <span>Kirim ke User Langsung</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuFileId(null);
+                                        setShareTarget({ id: file.id, name: file.name });
+                                      }}
+                                      className="flex min-h-[38px] w-full items-center gap-2.5 px-3.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 sm:hidden dark:text-neutral-200 dark:hover:bg-neutral-700"
+                                    >
+                                      <FiLink size={14} />
+                                      <span>Bagikan Link Publik</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuFileId(null);
+                                        void handleToggleStar(file);
+                                      }}
+                                      className="flex min-h-[38px] w-full items-center gap-2.5 px-3.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-700"
+                                    >
+                                      <FiStar size={14} />
+                                      <span>
+                                        {file.is_starred ? "Hapus bintang" : "Tambahkan bintang"}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuFileId(null);
+                                        setRenameTarget({
+                                          kind: "file",
+                                          id: file.id,
+                                          name: file.name,
+                                        });
+                                        setRenameValue(file.name);
+                                      }}
+                                      className="flex min-h-[38px] w-full items-center gap-2.5 px-3.5 text-xs font-medium text-neutral-800 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-700"
+                                    >
+                                      <FiEdit2 size={14} />
+                                      <span>Ubah nama</span>
+                                    </button>
+                                    <div className="my-1 border-t border-neutral-200 dark:border-neutral-700" />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuFileId(null);
+                                        void handleTrashItem("file", file.id);
+                                      }}
+                                      className="flex min-h-[38px] w-full items-center gap-2.5 px-3.5 text-xs font-medium text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
+                                    >
+                                      <FiTrash2 size={14} />
+                                      <span>Pindahkan ke sampah</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              ))}
+              ) : (
+                /* Google Drive Grid View */
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                  {displayedFiles.map((file) => {
+                    const isSelected = selectedFileId === file.id;
+                    return (
+                      <div
+                        key={file.id}
+                        onClick={() => setSelectedFileId(file.id)}
+                        onDoubleClick={() => setPreviewTarget(file)}
+                        className={`flex cursor-pointer flex-col overflow-hidden rounded-xl border transition-colors ${
+                          isSelected
+                            ? "border-blue-500 bg-[#e8f0fe] dark:border-blue-400 dark:bg-[#004a77]/35"
+                            : "border-neutral-200 bg-[#f0f4f9] hover:bg-[#e3e9f1] dark:border-neutral-800 dark:bg-[#1e1f20] dark:hover:bg-[#2a2b2e]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <FileTypeBadge
+                              name={file.name}
+                              mimeType={file.mime_type}
+                              mediaKind={file.media_kind}
+                            />
+                            <span className="truncate text-xs font-medium text-neutral-900 dark:text-neutral-100">
+                              {file.name}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleToggleStar(file);
+                            }}
+                            aria-label={file.is_starred ? "Hapus bintang" : "Beri bintang"}
+                            className="shrink-0 p-1 text-neutral-500 hover:text-amber-500"
+                          >
+                            <FiStar
+                              size={13}
+                              className={
+                                file.is_starred
+                                  ? "fill-amber-400 text-amber-500"
+                                  : undefined
+                              }
+                            />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewTarget(file);
+                          }}
+                          className="mx-2.5 flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-white dark:bg-[#131314]"
+                        >
+                          {file.thumbnail_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={file.thumbnail_url}
+                              alt={file.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <FileTypeBadge
+                              name={file.name}
+                              mimeType={file.mime_type}
+                              mediaKind={file.media_kind}
+                              size="lg"
+                            />
+                          )}
+                        </button>
+
+                        <div
+                          className="flex items-center justify-between gap-1 px-2.5 py-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="truncate text-[11px] text-neutral-600 dark:text-neutral-400">
+                            {formatBytes(file.size_bytes)}
+                          </span>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleDirectDownload(file.id)}
+                              title="Download"
+                              aria-label={`Download ${file.name}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700"
+                            >
+                              <FiDownload size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setChannelTarget({ id: file.id, name: file.name })
+                              }
+                              title="Kirim ke Channel"
+                              aria-label={`Kirim ${file.name} ke channel`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-blue-700 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-blue-950/60"
+                            >
+                              <FiHash size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShareTarget({ id: file.id, name: file.name })
+                              }
+                              title="Bagikan Link"
+                              aria-label={`Bagikan link ${file.name}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200 dark:text-neutral-300 dark:hover:bg-neutral-700"
+                            >
+                              <FiLink size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleTrashItem("file", file.id)}
+                              title="Sampah"
+                              aria-label={`Hapus ${file.name}`}
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-red-700 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-950/60"
+                            >
+                              <FiTrash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+
+        {/* Google Drive Right Details Inspector Panel */}
+        {showInspector && (
+          <aside className="hidden w-80 shrink-0 flex-col border-l border-neutral-200 pl-5 xl:flex dark:border-neutral-800">
+            <div className="mb-4 flex items-center justify-between border-b border-neutral-200 pb-3 dark:border-neutral-800">
+              <h2 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                Detail Item
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowInspector(false)}
+                aria-label="Tutup panel detail"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800"
+              >
+                <FiX size={16} />
+              </button>
             </div>
-          </section>
+
+            {!selectedFile ? (
+              <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+                <FiInfo size={32} className="mb-2 text-neutral-400" />
+                <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                  Pilih file untuk melihat detail
+                </p>
+                <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                  Klik satu baris file di daftar atau kartu di petak.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
+                  {selectedFile.thumbnail_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={selectedFile.thumbnail_url}
+                      alt={selectedFile.name}
+                      className="h-44 w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-36 items-center justify-center">
+                      <FileTypeBadge
+                        name={selectedFile.name}
+                        mimeType={selectedFile.mime_type}
+                        mediaKind={selectedFile.media_kind}
+                        size="lg"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <p className="break-all text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                    {selectedFile.name}
+                  </p>
+                  <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
+                    {selectedFile.mime_type}
+                  </p>
+                </div>
+
+                <dl className="space-y-2.5 border-t border-neutral-200 pt-3 text-xs dark:border-neutral-800">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-neutral-500">Ukuran</dt>
+                    <dd className="font-medium text-neutral-900 dark:text-neutral-100">
+                      {formatBytes(selectedFile.size_bytes)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-neutral-500">Diunggah</dt>
+                    <dd className="font-medium text-neutral-900 dark:text-neutral-100">
+                      {formatDateTime(selectedFile.created_at)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-neutral-500">Pemilik</dt>
+                    <dd className="font-medium text-neutral-900 dark:text-neutral-100">
+                      Saya
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="grid grid-cols-1 gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewTarget(selectedFile)}
+                    className="flex min-h-[38px] items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700"
+                  >
+                    <FiEye size={14} />
+                    <span>Pratinjau</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setChannelTarget({
+                        id: selectedFile.id,
+                        name: selectedFile.name,
+                      })
+                    }
+                    className="flex min-h-[38px] items-center justify-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300"
+                  >
+                    <FiHash size={14} />
+                    <span>Kirim ke Channel Publik</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShareTarget({
+                        id: selectedFile.id,
+                        name: selectedFile.name,
+                      })
+                    }
+                    className="flex min-h-[38px] items-center justify-center gap-2 rounded-lg border border-neutral-300 px-3 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                  >
+                    <FiLink size={14} />
+                    <span>Bagikan Link Publik</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </aside>
         )}
       </div>
 
@@ -616,10 +1153,28 @@ export default function DrivePage() {
         file={sendTarget}
         onClose={() => setSendTarget(null)}
       />
+      <SendToChannelModal
+        file={channelTarget}
+        onClose={() => setChannelTarget(null)}
+      />
       <ShareLinkModal
         file={shareTarget}
         onClose={() => setShareTarget(null)}
       />
     </AppShell>
+  );
+}
+
+export default function DrivePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center p-6 text-sm text-neutral-600 dark:text-neutral-400">
+          Memuat Drive...
+        </div>
+      }
+    >
+      <DriveContent />
+    </Suspense>
   );
 }

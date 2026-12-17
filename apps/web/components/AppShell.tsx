@@ -3,19 +3,26 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  FiFolder,
+  FiCloud,
+  FiFolderPlus,
+  FiHardDrive,
+  FiHash,
   FiImage,
   FiInbox,
   FiLogOut,
   FiMoon,
+  FiPlus,
+  FiSearch,
   FiShield,
   FiSun,
   FiTrash2,
   FiUpload,
+  FiX,
 } from "react-icons/fi";
 
+import CloudODevLogo from "./CloudODevLogo";
 import { useThemeMode } from "./Providers";
 import UploadQueueDrawer from "./UploadQueueDrawer";
 import { formatBytes } from "@/lib/format";
@@ -25,12 +32,29 @@ import { useCloudSession } from "@/lib/useCloudSession";
 interface AppShellProps {
   children: React.ReactNode;
   activeFolderId?: string | null;
+  searchValue?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
+  onNewFolder?: () => void;
+  noPadding?: boolean;
 }
 
-export default function AppShell({ children, activeFolderId = null }: AppShellProps) {
+export default function AppShell({
+  children,
+  activeFolderId = null,
+  searchValue,
+  onSearchChange,
+  searchPlaceholder = "Telusuri di CloudODev",
+  onNewFolder,
+  noPadding = false,
+}: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const newMenuRef = useRef<HTMLDivElement | null>(null);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [localSearch, setLocalSearch] = useState("");
+
   const { theme, toggleTheme } = useThemeMode();
   const { enqueueFiles } = useUploadStore();
   const {
@@ -52,26 +76,43 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
     }
   }, [authenticated, invited, loading, router]);
 
+  useEffect(() => {
+    if (!newMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (
+        newMenuRef.current &&
+        !newMenuRef.current.contains(ev.target as Node)
+      ) {
+        setNewMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [newMenuOpen]);
+
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          Memuat ruang cloud Anda...
-        </p>
+      <div className="flex min-h-screen items-center justify-center bg-[#f8fafd] p-6 dark:bg-[#1b1b1d]">
+        <div className="flex flex-col items-center gap-3">
+          <CloudODevLogo size="lg" />
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            Memuat ruang CloudODev Anda...
+          </p>
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#f8fafd] p-6 text-center dark:bg-[#1b1b1d]">
         <p className="text-sm font-medium text-red-700 dark:text-red-400">
           {error}
         </p>
         <button
           type="button"
           onClick={refresh}
-          className="min-h-[44px] rounded-lg border border-neutral-300 bg-white px-4 text-sm font-medium text-neutral-900 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#18181b] dark:text-neutral-100 dark:hover:bg-neutral-800"
+          className="min-h-[44px] rounded-full border border-neutral-300 bg-white px-5 text-sm font-medium text-neutral-900 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-100 dark:hover:bg-neutral-800"
         >
           Coba Lagi
         </button>
@@ -84,21 +125,24 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
   }
 
   const navItems = [
-    { href: "/drive", label: "Drive", icon: FiFolder, badge: 0 },
-    { href: "/photos", label: "Foto", icon: FiImage, badge: 0 },
+    { href: "/drive", label: "Drive Saya", mobileLabel: "Drive", icon: FiHardDrive, badge: 0 },
+    { href: "/channels", label: "Channel Publik", mobileLabel: "Channel", icon: FiHash, badge: 0 },
+    { href: "/photos", label: "Foto", mobileLabel: "Foto", icon: FiImage, badge: 0 },
     {
       href: "/transfers",
       label: "Kiriman",
+      mobileLabel: "Kiriman",
       icon: FiInbox,
       badge: pendingTransfers,
     },
-    { href: "/trash", label: "Sampah", icon: FiTrash2, badge: 0 },
+    { href: "/trash", label: "Sampah", mobileLabel: "Sampah", icon: FiTrash2, badge: 0 },
   ];
 
   if (user.role === "admin") {
     navItems.push({
       href: "/admin",
       label: "Admin",
+      mobileLabel: "Admin",
       icon: FiShield,
       badge: 0,
     });
@@ -109,6 +153,27 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
       ? Math.min(100, Math.round((user.used_bytes / user.quota_bytes) * 100))
       : 0;
 
+  const currentSearch =
+    searchValue !== undefined ? searchValue : localSearch;
+
+  const handleSearchInput = (val: string) => {
+    if (onSearchChange) {
+      onSearchChange(val);
+    } else {
+      setLocalSearch(val);
+    }
+  };
+
+  const handleGlobalSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSearchChange) {
+      const cleaned = localSearch.trim();
+      router.push(
+        cleaned ? `/drive?q=${encodeURIComponent(cleaned)}` : "/drive",
+      );
+    }
+  };
+
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(event.target.files ?? []);
     if (picked.length > 0) {
@@ -117,8 +182,12 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
     }
   };
 
+  const initialLetter = (user.name || user.email || "U")
+    .charAt(0)
+    .toUpperCase();
+
   return (
-    <div className="min-h-screen bg-[#fafafa] text-neutral-900 dark:bg-[#121212] dark:text-neutral-100">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#f8fafd] text-neutral-900 dark:bg-[#1b1b1d] dark:text-neutral-100">
       <input
         ref={fileInputRef}
         type="file"
@@ -128,20 +197,20 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
       />
 
       {/* Mobile Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-neutral-200 bg-white px-4 py-2.5 dark:border-neutral-800 dark:bg-[#18181b] lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-neutral-200 bg-[#f8fafd] px-3.5 py-2.5 dark:border-neutral-800 dark:bg-[#1b1b1d] lg:hidden">
         <Link
           href="/drive"
-          className="text-base font-semibold tracking-tight text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-100"
+          className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg px-1"
         >
-          cloud.ofikur.dev
+          <CloudODevLogo size="sm" />
         </Link>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-blue-600 px-3.5 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
-            <FiUpload size={16} />
+            <FiUpload size={15} />
             <span>Upload</span>
           </button>
           <button
@@ -150,7 +219,7 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
             aria-label={
               theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
             }
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
           >
             {theme === "dark" ? <FiSun size={18} /> : <FiMoon size={18} />}
           </button>
@@ -158,44 +227,81 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
             type="button"
             onClick={() => signOut({ callbackUrl: "/login" })}
             aria-label="Keluar akun"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
           >
             <FiLogOut size={18} />
           </button>
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-7xl flex-col lg:flex-row">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-neutral-200 lg:bg-white lg:p-5 dark:lg:border-neutral-800 dark:lg:bg-[#18181b]">
+      {/* Full-Width Desktop Shell (Google Drive Architecture) */}
+      <div className="flex min-h-[calc(100vh-57px)] w-full flex-col lg:min-h-screen lg:flex-row">
+        {/* Left Navigation Rail */}
+        <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:px-3.5 lg:py-3.5">
           <div>
-            <div className="mb-6 flex items-center justify-between gap-2">
+            <div className="mb-4 flex h-11 items-center px-2">
               <Link
                 href="/drive"
-                className="text-base font-semibold tracking-tight text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-100"
+                className="rounded-xl px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                cloud.ofikur.dev
+                <CloudODevLogo size="md" />
               </Link>
-              <button
-                type="button"
-                onClick={toggleTheme}
-                aria-label={
-                  theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
-                }
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-neutral-200 text-neutral-700 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"
-              >
-                {theme === "dark" ? <FiSun size={16} /> : <FiMoon size={16} />}
-              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="mb-5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#18181b]"
-            >
-              <FiUpload size={16} />
-              <span>Upload File</span>
-            </button>
+            {/* + Baru Google Drive Action Button */}
+            <div ref={newMenuRef} className="relative mb-4">
+              <button
+                type="button"
+                onClick={() => setNewMenuOpen((prev) => !prev)}
+                className="inline-flex min-h-[52px] items-center gap-3 rounded-2xl border border-neutral-200/90 bg-white px-5 py-3 text-sm font-medium text-neutral-800 shadow-sm transition hover:bg-blue-50/40 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700/80 dark:bg-[#28292c] dark:text-neutral-100 dark:hover:bg-[#333539]"
+              >
+                <FiPlus size={20} className="text-blue-600 dark:text-blue-400" />
+                <span>Baru</span>
+              </button>
+
+              {newMenuOpen && (
+                <div className="absolute left-0 top-14 z-40 w-60 rounded-2xl border border-neutral-200 bg-white py-2 shadow-xl dark:border-neutral-700 dark:bg-[#28292c]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex min-h-[42px] w-full items-center gap-3 px-4 text-left text-sm text-neutral-800 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-neutral-700/70"
+                  >
+                    <FiUpload size={16} className="text-neutral-600 dark:text-neutral-300" />
+                    <span>Upload file</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewMenuOpen(false);
+                      if (onNewFolder) {
+                        onNewFolder();
+                      } else {
+                        router.push("/drive?newFolder=1");
+                      }
+                    }}
+                    className="flex min-h-[42px] w-full items-center gap-3 px-4 text-left text-sm text-neutral-800 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-neutral-700/70"
+                  >
+                    <FiFolderPlus size={16} className="text-neutral-600 dark:text-neutral-300" />
+                    <span>Folder baru</span>
+                  </button>
+                  <div className="my-1 border-t border-neutral-200 dark:border-neutral-700" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewMenuOpen(false);
+                      router.push("/channels?create=1");
+                    }}
+                    className="flex min-h-[42px] w-full items-center gap-3 px-4 text-left text-sm text-neutral-800 hover:bg-neutral-100 dark:text-neutral-100 dark:hover:bg-neutral-700/70"
+                  >
+                    <FiHash size={16} className="text-blue-600 dark:text-blue-400" />
+                    <span>Buat channel publik</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             <nav aria-label="Navigasi utama" className="space-y-1">
               {navItems.map((item) => {
@@ -206,18 +312,18 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`flex min-h-[44px] items-center justify-between rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    className={`flex min-h-[40px] items-center justify-between rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       active
-                        ? "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-400"
-                        : "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                        ? "bg-[#c2e7ff] text-[#001d35] dark:bg-[#004a77] dark:text-[#c2e7ff]"
+                        : "text-neutral-700 hover:bg-neutral-200/60 dark:text-neutral-300 dark:hover:bg-neutral-800/80"
                     }`}
                   >
-                    <span className="flex items-center gap-2.5">
+                    <span className="flex items-center gap-3">
                       <Icon size={17} />
                       <span>{item.label}</span>
                     </span>
                     {item.badge > 0 && (
-                      <span className="rounded-md bg-blue-600 px-1.5 py-0.5 text-xs font-semibold text-white">
+                      <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
                         {item.badge}
                       </span>
                     )}
@@ -225,56 +331,129 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
                 );
               })}
             </nav>
-          </div>
 
-          <div className="space-y-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-xs text-neutral-600 dark:text-neutral-400">
-                <span>Penyimpanan</span>
-                <span>{usedPercent}%</span>
+            {/* Storage Meter (Google Drive Style) */}
+            <div className="mt-5 px-4 pt-3">
+              <div className="mb-2 flex items-center gap-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                <FiCloud size={15} />
+                <span>Penyimpanan ({usedPercent}%)</span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
                 <div
-                  className="h-full bg-blue-600 dark:bg-blue-400"
+                  className="h-full rounded-full bg-blue-600 transition-all dark:bg-blue-400"
                   style={{ width: `${usedPercent}%` }}
                 />
               </div>
-              <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400">
-                {formatBytes(user.used_bytes)} dari {formatBytes(user.quota_bytes)}
+              <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                {formatBytes(user.used_bytes)} dari {formatBytes(user.quota_bytes)} terpakai
               </p>
             </div>
+          </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                  {user.name || user.email}
-                </p>
-                <p className="truncate text-xs text-neutral-600 dark:text-neutral-400">
-                  {user.email}
-                </p>
+          <div className="border-t border-neutral-200/80 pt-3 dark:border-neutral-800">
+            <div className="flex items-center justify-between gap-2 rounded-xl px-2 py-1.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-semibold text-white">
+                  {initialLetter}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+                    {user.name || user.email}
+                  </p>
+                  <p className="truncate text-[11px] text-neutral-600 dark:text-neutral-400">
+                    {user.email}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => signOut({ callbackUrl: "/login" })}
+                title="Keluar akun"
                 aria-label="Keluar akun"
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:bg-neutral-800"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:bg-neutral-800"
               >
-                <FiLogOut size={16} />
+                <FiLogOut size={15} />
               </button>
             </div>
           </div>
         </aside>
 
-        {/* Main Workspace Content (bottom padding reserves space for fixed mobile nav) */}
-        <main className="min-w-0 flex-1 px-4 py-5 pb-24 lg:px-8 lg:py-7 lg:pb-10">
-          {children}
-        </main>
+        {/* Right Full-Width Workspace Column */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Desktop Top Drive Search & Profile Bar */}
+          <header className="hidden h-16 shrink-0 items-center justify-between gap-4 px-5 lg:flex">
+            <form
+              onSubmit={handleGlobalSearchSubmit}
+              className="flex h-11 w-full max-w-2xl items-center gap-2.5 rounded-full bg-[#e9eef6] px-4 transition focus-within:bg-white focus-within:shadow focus-within:ring-1 focus-within:ring-neutral-300 dark:bg-[#28292c] dark:focus-within:bg-[#1f2023] dark:focus-within:ring-neutral-700"
+            >
+              <FiSearch
+                size={18}
+                className="shrink-0 text-neutral-600 dark:text-neutral-400"
+              />
+              <input
+                type="search"
+                value={currentSearch}
+                onChange={(e) => handleSearchInput(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full bg-transparent text-sm text-neutral-900 placeholder:text-neutral-600 focus:outline-none dark:text-neutral-100 dark:placeholder:text-neutral-400"
+              />
+              {currentSearch && (
+                <button
+                  type="button"
+                  onClick={() => handleSearchInput("")}
+                  aria-label="Bersihkan pencarian"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200/80 dark:text-neutral-400 dark:hover:bg-neutral-700"
+                >
+                  <FiX size={15} />
+                </button>
+              )}
+            </form>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={
+                  theme === "dark" ? "Ganti ke mode terang" : "Ganti ke mode gelap"
+                }
+                title={
+                  theme === "dark" ? "Mode Terang" : "Mode Gelap"
+                }
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-neutral-700 hover:bg-neutral-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-300 dark:hover:bg-neutral-800"
+              >
+                {theme === "dark" ? <FiSun size={18} /> : <FiMoon size={18} />}
+              </button>
+              <div
+                title={`${user.name || user.email} (${user.email})`}
+                className="hidden items-center gap-2 rounded-full border border-neutral-200/90 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-200 xl:flex"
+              >
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-[11px] font-semibold text-white">
+                  {initialLetter}
+                </span>
+                <span className="max-w-[140px] truncate">
+                  {user.name || user.email}
+                </span>
+              </div>
+            </div>
+          </header>
+
+          {/* Main Rounded Workspace Canvas (Full Width Edge-to-Edge) */}
+          <main
+            className={`min-w-0 flex-1 bg-white dark:bg-[#131314] lg:mb-3.5 lg:mr-3.5 lg:rounded-2xl lg:border lg:border-neutral-200/80 dark:lg:border-neutral-800/90 ${
+              noPadding
+                ? "flex flex-col overflow-hidden pb-16 lg:pb-0"
+                : "px-4 py-4 pb-24 lg:px-6 lg:py-5 lg:pb-6"
+            }`}
+          >
+            {children}
+          </main>
+        </div>
       </div>
 
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Navigasi mobile"
-        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-neutral-200 bg-white px-2 py-1 dark:border-neutral-800 dark:bg-[#18181b] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-neutral-200 bg-white px-1 py-1 dark:border-neutral-800 dark:bg-[#1b1b1d] lg:hidden"
       >
         {navItems.map((item) => {
           const active =
@@ -284,14 +463,14 @@ export default function AppShell({ children, activeFolderId = null }: AppShellPr
             <Link
               key={item.href}
               href={item.href}
-              className={`relative flex min-h-[48px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`relative flex min-h-[48px] min-w-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 active
                   ? "text-blue-700 dark:text-blue-400"
                   : "text-neutral-600 dark:text-neutral-400"
               }`}
             >
-              <Icon size={18} />
-              <span>{item.label}</span>
+              <Icon size={17} />
+              <span className="truncate">{item.mobileLabel}</span>
               {item.badge > 0 && (
                 <span className="absolute right-2 top-1 rounded-full bg-blue-600 px-1.5 text-[10px] font-semibold text-white">
                   {item.badge}

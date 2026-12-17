@@ -6,6 +6,7 @@ import {
   normalizeEmail,
   resolveCloudUserByEmail,
 } from "@/lib/auth";
+import { claimPendingEmailChannelInvites } from "@/lib/channels";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -107,6 +108,10 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
+
+  await claimPendingEmailChannelInvites(createdUser.id, createdUser.email).catch(
+    () => 0,
+  );
 
   return NextResponse.json({ user: createdUser }, { status: 201 });
 }

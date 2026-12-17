@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FiDownload, FiImage, FiLink, FiSend, FiUpload } from "react-icons/fi";
+import { FiDownload, FiHash, FiImage, FiLink, FiSend, FiUpload } from "react-icons/fi";
 import { CloudFileItem } from "@ofikur-cloud/shared";
 
 import AppShell from "@/components/AppShell";
 import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
+import SendToChannelModal from "@/components/SendToChannelModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import ShareLinkModal from "@/components/ShareLinkModal";
 import { formatBytes, formatMonthHeading } from "@/lib/format";
@@ -24,6 +25,7 @@ export default function PhotosPage() {
 
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [sendTarget, setSendTarget] = useState<{ id: string; name: string } | null>(null);
+  const [channelTarget, setChannelTarget] = useState<{ id: string; name: string } | null>(null);
   const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
 
   const loadPhotos = useCallback(async () => {
@@ -149,7 +151,7 @@ export default function PhotosPage() {
               <h2 className="text-sm font-semibold text-neutral-800 dark:text-neutral-200">
                 {monthLabel} ({groupPhotos.length})
               </h2>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
                 {groupPhotos.map((photo) => (
                   <article
                     key={photo.id}
@@ -195,6 +197,16 @@ export default function PhotosPage() {
                         <button
                           type="button"
                           onClick={() =>
+                            setChannelTarget({ id: photo.id, name: photo.name })
+                          }
+                          aria-label={`Kirim ${photo.name} ke channel`}
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-blue-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400 dark:hover:bg-blue-950/40"
+                        >
+                          <FiHash size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
                             setSendTarget({ id: photo.id, name: photo.name })
                           }
                           aria-label={`Kirim ${photo.name} ke user`}
@@ -228,6 +240,10 @@ export default function PhotosPage() {
       <SendTransferModal
         file={sendTarget}
         onClose={() => setSendTarget(null)}
+      />
+      <SendToChannelModal
+        file={channelTarget}
+        onClose={() => setChannelTarget(null)}
       />
       <ShareLinkModal
         file={shareTarget}

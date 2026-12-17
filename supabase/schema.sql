@@ -309,7 +309,115 @@ create index if not exists idx_cloud_invites_created_by on public.cloud_invites 
 create index if not exists idx_cloud_file_versions_storage_obj on public.cloud_file_versions (storage_object_id);
 create index if not exists idx_cloud_upload_sessions_user_status on public.cloud_upload_sessions (user_id, status, expires_at);
 
--- 12. Lock down direct anon/client PostgREST access (backend uses SUPABASE_SERVICE_ROLE_KEY)
+-- 12. Channels (Public/Shared File Chat Channels - invite members per channel)
+create table if not exists public.cloud_channels (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  slug text not null unique,
+  description text,
+  owner_id uuid not null references public.cloud_users(id) on delete cascade,
+  invite_code text not null unique,
+  allow_member_post boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_channels_owner_id
+  on public.cloud_channels (owner_id);
+
+create table if not exists public.cloud_channel_members (
+  id uuid primary key default gen_random_uuid(),
+  channel_id uuid not null references public.cloud_channels(id) on delete cascade,
+  user_id uuid not null references public.cloud_users(id) on delete cascade,
+  role text not null default 'member' check (role in ('owner', 'admin', 'member')),
+  invited_by uuid references public.cloud_users(id) on delete set null,
+  joined_at timestamptz not null default now(),
+  unique (channel_id, user_id)
+);
+
+create index if not exists idx_cloud_channel_members_user_id
+  on public.cloud_channel_members (user_id, joined_at desc);
+
+create index if not exists idx_cloud_channel_members_invited_by
+  on public.cloud_channel_members (invited_by);
+
+create table if not exists public.cloud_channel_invites (
+  id uuid primary key default gen_random_uuid(),
+  channel_id uuid not null references public.cloud_channels(id) on delete cascade,
+  code text not null unique,
+  invited_email text,
+  invited_by uuid references public.cloud_users(id) on delete set null,
+  max_uses int not null default 25 check (max_uses > 0),
+  used_count int not null default 0 check (used_count >= 0),
+  expires_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_channel_invites_channel_id
+  on public.cloud_channel_invites (channel_id, created_at desc);
+
+create index if not exists idx_cloud_channel_invites_email
+  on public.cloud_channel_invites (lower(invited_email))
+  where invited_email is not null;
+
+create index if not exists idx_cloud_channel_invites_invited_by
+  on public.cloud_channel_invites (invited_by);
+
+create table if not exists public.cloud_channel_posts (
+  id uuid primary key default gen_random_uuid(),
+  channel_id uuid not null references public.cloud_channels(id) on delete cascade,
+  sender_id uuid not null references public.cloud_users(id) on delete cascade,
+  message text,
+  source_file_id uuid references public.cloud_files(id) on delete set null,
+  storage_object_id uuid references public.cloud_storage_objects(id) on delete set null,
+  file_name text,
+  mime_type text,
+  media_kind text check (media_kind is null or media_kind in ('photo', 'video', 'audio', 'document', 'other')),
+  size_bytes bigint check (size_bytes is null or size_bytes >= 0),
+  thumbnail_path text,
+  created_at timestamptz not null default now(),
+  constraint chk_cloud_channel_posts_content
+    check ((message is not null and length(btrim(message)) > 0) or storage_object_id is not null)
+);
+
+create index if not exists idx_cloud_channel_posts_channel_created
+  on public.cloud_channel_posts (channel_id, created_at asc);
+
+create index if not exists idx_cloud_channel_posts_sender_id
+  on public.cloud_channel_posts (sender_id);
+
+create index if not exists idx_cloud_channel_posts_source_file_id
+  on public.cloud_channel_posts (source_file_id);
+
+create index if not exists idx_cloud_channel_posts_storage_object_id
+  on public.cloud_channel_posts (storage_object_id);
+
+create or replace function public.cloud_try_claim_channel_invite(
+  target_invite_id uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  updated_id uuid;
+begin
+  update public.cloud_channel_invites
+  set used_count = used_count + 1
+  where id = target_invite_id
+    and (expires_at is null or expires_at > now())
+    and used_count < max_uses
+  returning id into updated_id;
+
+  return updated_id is not null;
+end;
+$$;
+
+revoke execute on function public.cloud_try_claim_channel_invite(uuid) from public, anon, authenticated;
+grant execute on function public.cloud_try_claim_channel_invite(uuid) to service_role;
+
+-- 13. Lock down direct anon/client PostgREST access (backend uses SUPABASE_SERVICE_ROLE_KEY)
 alter table public.cloud_users enable row level security;
 alter table public.cloud_invites enable row level security;
 alter table public.cloud_folders enable row level security;
@@ -321,6 +429,10 @@ alter table public.cloud_upload_sessions enable row level security;
 alter table public.cloud_upload_chunks enable row level security;
 alter table public.cloud_user_transfers enable row level security;
 alter table public.cloud_share_links enable row level security;
+alter table public.cloud_channels enable row level security;
+alter table public.cloud_channel_members enable row level security;
+alter table public.cloud_channel_invites enable row level security;
+alter table public.cloud_channel_posts enable row level security;
 
 revoke all on table
   public.cloud_users,
@@ -333,10 +445,14 @@ revoke all on table
   public.cloud_upload_sessions,
   public.cloud_upload_chunks,
   public.cloud_user_transfers,
-  public.cloud_share_links
+  public.cloud_share_links,
+  public.cloud_channels,
+  public.cloud_channel_members,
+  public.cloud_channel_invites,
+  public.cloud_channel_posts
 from anon, authenticated;
 
--- 13. Private Storage Bucket for compressed WebP thumbnails
+-- 14. Private Storage Bucket for compressed WebP thumbnails
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'cloud-thumbnails',

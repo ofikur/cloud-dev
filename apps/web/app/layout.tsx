@@ -11,8 +11,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "cloud.ofikur.dev",
-  description: "Penyimpanan foto, dokumen, dan kirim file antar pengguna.",
+  title: "CloudODev",
+  description: "Cloud pribadi untuk foto lossless, dokumen, channel file, dan kirim antar pengguna.",
 };
 
 const themeInitScript = `
