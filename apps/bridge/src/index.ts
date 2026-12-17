@@ -15,7 +15,6 @@ import {
 
 import { decryptChunkAesGcm, encryptChunkAesGcm } from "./crypto";
 import {
-  BridgeEnv,
   getAllowedOrigins,
   getTelegramBots,
   getTelegramChannels,
@@ -26,7 +25,19 @@ import {
   sendEncryptedChunkToTelegram,
 } from "./telegram";
 
-const app = new Hono<{ Bindings: BridgeEnv }>();
+const app = new Hono<{ Bindings: Env }>();
+
+app.onError((err, c) => {
+  console.error(
+    JSON.stringify({
+      event: "bridge_error",
+      method: c.req.method,
+      path: c.req.path,
+      error: err instanceof Error ? err.message : String(err),
+    }),
+  );
+  return c.json({ message: "Internal bridge error" }, 500);
+});
 
 app.use("*", async (c, next) => {
   const allowed = getAllowedOrigins(c.env);

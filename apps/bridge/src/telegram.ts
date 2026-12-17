@@ -79,19 +79,13 @@ export async function sendEncryptedChunkToTelegram(params: {
   throw new Error("Telegram sendDocument failed after retries.");
 }
 
-async function getWorkerCache(): Promise<Cache> {
-  const cfCaches = caches as unknown as { default?: Cache };
-  if (cfCaches.default) return cfCaches.default;
-  return caches.open("tg-path-cache");
-}
-
 async function resolveTelegramFilePath(
   botToken: string,
   botIndex: number,
   fileId: string,
   bypassCache = false,
 ): Promise<string> {
-  const cache = await getWorkerCache();
+  const cache = caches.default;
   const cacheKey = new Request(
     `https://tg-path-cache.internal/${botIndex}/${encodeURIComponent(fileId)}`,
   );

@@ -1,10 +1,3 @@
-export interface BridgeEnv {
-  BRIDGE_SHARED_SECRET: string;
-  TELEGRAM_BOT_TOKENS: string;
-  TELEGRAM_CHANNEL_IDS: string;
-  ALLOWED_ORIGINS?: string;
-}
-
 function parseListEnv(raw: string | undefined, label: string): string[] {
   const trimmed = raw?.trim() ?? "";
   if (!trimmed) {
@@ -25,16 +18,16 @@ function parseListEnv(raw: string | undefined, label: string): string[] {
     .filter(Boolean);
 }
 
-export function getTelegramBots(env: BridgeEnv): string[] {
+export function getTelegramBots(env: Env): string[] {
   return parseListEnv(env.TELEGRAM_BOT_TOKENS, "TELEGRAM_BOT_TOKENS");
 }
 
-export function getTelegramChannels(env: BridgeEnv): string[] {
+export function getTelegramChannels(env: Env): string[] {
   return parseListEnv(env.TELEGRAM_CHANNEL_IDS, "TELEGRAM_CHANNEL_IDS");
 }
 
-export function getAllowedOrigins(env: BridgeEnv): string[] {
-  const raw = env.ALLOWED_ORIGINS ?? "http://localhost:3000,https://cloud.ofikur.dev";
+export function getAllowedOrigins(env: Env): string[] {
+  const raw = env.ALLOWED_ORIGINS || "http://localhost:3000,https://cloud.ofikur.dev";
   return raw
     .split(",")
     .map((o) => o.trim())
