@@ -1,0 +1,310 @@
+-- Run this script in Supabase SQL Editor.
+-- All tables use the `cloud_` prefix so this schema can run safely in a standalone
+-- Supabase project OR share an existing Supabase database without table collisions.
+
+create extension if not exists pgcrypto;
+
+-- 1. Users (invite-only members + owner admin)
+create table if not exists public.cloud_users (
+  id uuid primary key default gen_random_uuid(),
+  email text not null unique,
+  name text,
+  avatar_url text,
+  role text not null default 'member' check (role in ('admin', 'member')),
+  quota_bytes bigint not null default 21474836480, -- 20 GiB default
+  used_bytes bigint not null default 0 check (used_bytes >= 0),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- 2. Invites (admin-issued invite links or email allowlist)
+create table if not exists public.cloud_invites (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  allowed_email text,
+  note text,
+  max_uses int not null default 1 check (max_uses > 0),
+  used_count int not null default 0 check (used_count >= 0),
+  expires_at timestamptz,
+  created_by uuid references public.cloud_users(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_invites_allowed_email
+  on public.cloud_invites (lower(allowed_email))
+  where allowed_email is not null;
+
+-- 3. Folders (hierarchical directory tree per user)
+create table if not exists public.cloud_folders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.cloud_users(id) on delete cascade,
+  parent_id uuid references public.cloud_folders(id) on delete cascade,
+  name text not null,
+  is_trashed boolean not null default false,
+  trashed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists idx_cloud_folders_unique_active_name
+  on public.cloud_folders (
+    user_id,
+    coalesce(parent_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    lower(name)
+  )
+  where is_trashed = false;
+
+create index if not exists idx_cloud_folders_user_parent
+  on public.cloud_folders (user_id, parent_id, is_trashed);
+
+-- 4. Physical Storage Objects (encrypted DEK + ref_count for zero-copy transfers)
+create table if not exists public.cloud_storage_objects (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.cloud_users(id) on delete cascade,
+  sha256_hash text not null,
+  original_size bigint not null check (original_size >= 0),
+  chunk_size int not null check (chunk_size > 0),
+  total_chunks int not null check (total_chunks > 0),
+  encrypted_dek text not null,
+  thumbnail_path text,
+  ref_count int not null default 1 check (ref_count >= 0),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_storage_objects_dedup
+  on public.cloud_storage_objects (owner_id, sha256_hash, original_size);
+
+-- 5. Physical Telegram Chunks belonging to a Storage Object
+create table if not exists public.cloud_storage_chunks (
+  id uuid primary key default gen_random_uuid(),
+  storage_object_id uuid not null references public.cloud_storage_objects(id) on delete cascade,
+  chunk_index int not null check (chunk_index >= 0),
+  channel_index int not null default 0,
+  bot_index int not null default 0,
+  telegram_message_id bigint not null,
+  telegram_file_id text not null,
+  telegram_file_unique_id text not null,
+  iv_base64 text not null,
+  plain_size int not null check (plain_size >= 0),
+  encrypted_size int not null check (encrypted_size >= 0),
+  created_at timestamptz not null default now(),
+  unique (storage_object_id, chunk_index)
+);
+
+-- 6. Logical User Files
+create table if not exists public.cloud_files (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.cloud_users(id) on delete cascade,
+  folder_id uuid references public.cloud_folders(id) on delete set null,
+  current_version_id uuid,
+  name text not null,
+  mime_type text not null,
+  media_kind text not null check (media_kind in ('photo', 'video', 'audio', 'document', 'other')),
+  size_bytes bigint not null check (size_bytes >= 0),
+  thumbnail_path text,
+  taken_at timestamptz,
+  exif_meta jsonb,
+  is_starred boolean not null default false,
+  is_trashed boolean not null default false,
+  trashed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_files_user_folder
+  on public.cloud_files (user_id, folder_id, is_trashed, created_at desc);
+
+create index if not exists idx_cloud_files_gallery
+  on public.cloud_files (user_id, media_kind, is_trashed, coalesce(taken_at, created_at) desc);
+
+-- 7. File Versions
+create table if not exists public.cloud_file_versions (
+  id uuid primary key default gen_random_uuid(),
+  file_id uuid not null references public.cloud_files(id) on delete cascade,
+  storage_object_id uuid not null references public.cloud_storage_objects(id) on delete restrict,
+  version_number int not null default 1 check (version_number > 0),
+  size_bytes bigint not null check (size_bytes >= 0),
+  exif_meta jsonb,
+  taken_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (file_id, version_number)
+);
+
+alter table public.cloud_files
+  drop constraint if exists fk_cloud_files_current_version;
+
+alter table public.cloud_files
+  add constraint fk_cloud_files_current_version
+  foreign key (current_version_id)
+  references public.cloud_file_versions(id)
+  on delete set null;
+
+-- 8. Upload Sessions (for resumable chunked uploads)
+create table if not exists public.cloud_upload_sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.cloud_users(id) on delete cascade,
+  folder_id uuid references public.cloud_folders(id) on delete set null,
+  target_file_id uuid references public.cloud_files(id) on delete set null,
+  filename text not null,
+  mime_type text not null,
+  media_kind text not null check (media_kind in ('photo', 'video', 'audio', 'document', 'other')),
+  total_size bigint not null check (total_size >= 0),
+  sha256_hash text not null,
+  chunk_size int not null check (chunk_size > 0),
+  total_chunks int not null check (total_chunks > 0),
+  encrypted_dek text not null,
+  thumbnail_path text,
+  taken_at timestamptz,
+  exif_meta jsonb,
+  status text not null default 'pending' check (status in ('pending', 'completed', 'aborted', 'expired')),
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.cloud_upload_chunks (
+  id uuid primary key default gen_random_uuid(),
+  upload_id uuid not null references public.cloud_upload_sessions(id) on delete cascade,
+  chunk_index int not null check (chunk_index >= 0),
+  channel_index int not null default 0,
+  bot_index int not null default 0,
+  telegram_message_id bigint not null,
+  telegram_file_id text not null,
+  telegram_file_unique_id text not null,
+  iv_base64 text not null,
+  plain_size int not null check (plain_size >= 0),
+  encrypted_size int not null check (encrypted_size >= 0),
+  created_at timestamptz not null default now(),
+  unique (upload_id, chunk_index)
+);
+
+-- 9. Direct User-to-User Transfers (Inbox)
+create table if not exists public.cloud_user_transfers (
+  id uuid primary key default gen_random_uuid(),
+  sender_id uuid not null references public.cloud_users(id) on delete cascade,
+  recipient_id uuid not null references public.cloud_users(id) on delete cascade,
+  source_file_id uuid references public.cloud_files(id) on delete set null,
+  storage_object_id uuid not null references public.cloud_storage_objects(id) on delete cascade,
+  file_name text not null,
+  mime_type text not null,
+  media_kind text not null check (media_kind in ('photo', 'video', 'audio', 'document', 'other')),
+  size_bytes bigint not null check (size_bytes >= 0),
+  thumbnail_path text,
+  note text,
+  status text not null default 'pending' check (status in ('pending', 'saved', 'expired', 'revoked')),
+  saved_file_id uuid references public.cloud_files(id) on delete set null,
+  expires_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_user_transfers_recipient
+  on public.cloud_user_transfers (recipient_id, status, created_at desc);
+
+create index if not exists idx_cloud_user_transfers_sender
+  on public.cloud_user_transfers (sender_id, created_at desc);
+
+-- 10. Public / Protected Share Links
+create table if not exists public.cloud_share_links (
+  id uuid primary key default gen_random_uuid(),
+  file_id uuid not null references public.cloud_files(id) on delete cascade,
+  created_by uuid not null references public.cloud_users(id) on delete cascade,
+  slug text not null unique,
+  password_hash text,
+  max_downloads int check (max_downloads is null or max_downloads > 0),
+  download_count int not null default 0 check (download_count >= 0),
+  allow_preview boolean not null default true,
+  strip_exif boolean not null default true,
+  expires_at timestamptz,
+  is_revoked boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_share_links_slug on public.cloud_share_links (slug);
+
+-- 11. Atomic helper RPCs (called via service role)
+create or replace function public.cloud_adjust_used_bytes(
+  target_user_id uuid,
+  delta bigint
+)
+returns bigint
+language plpgsql
+security definer
+as $$
+declare
+  new_used bigint;
+begin
+  update public.cloud_users
+  set used_bytes = greatest(0, used_bytes + delta),
+      updated_at = now()
+  where id = target_user_id
+  returning used_bytes into new_used;
+
+  return coalesce(new_used, 0);
+end;
+$$;
+
+create or replace function public.cloud_adjust_storage_ref(
+  target_object_id uuid,
+  delta int
+)
+returns int
+language plpgsql
+security definer
+as $$
+declare
+  new_ref int;
+begin
+  update public.cloud_storage_objects
+  set ref_count = greatest(0, ref_count + delta)
+  where id = target_object_id
+  returning ref_count into new_ref;
+
+  return coalesce(new_ref, 0);
+end;
+$$;
+
+create or replace function public.cloud_try_consume_share_download(
+  target_share_id uuid
+)
+returns boolean
+language plpgsql
+security definer
+as $$
+declare
+  updated_id uuid;
+begin
+  update public.cloud_share_links
+  set download_count = download_count + 1
+  where id = target_share_id
+    and is_revoked = false
+    and (expires_at is null or expires_at > now())
+    and (max_downloads is null or download_count < max_downloads)
+  returning id into updated_id;
+
+  return updated_id is not null;
+end;
+$$;
+
+-- 12. Lock down direct anon/client PostgREST access (backend uses SUPABASE_SERVICE_ROLE_KEY)
+alter table public.cloud_users enable row level security;
+alter table public.cloud_invites enable row level security;
+alter table public.cloud_folders enable row level security;
+alter table public.cloud_storage_objects enable row level security;
+alter table public.cloud_storage_chunks enable row level security;
+alter table public.cloud_files enable row level security;
+alter table public.cloud_file_versions enable row level security;
+alter table public.cloud_upload_sessions enable row level security;
+alter table public.cloud_upload_chunks enable row level security;
+alter table public.cloud_user_transfers enable row level security;
+alter table public.cloud_share_links enable row level security;
+
+-- 13. Private Storage Bucket for compressed WebP thumbnails
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'cloud-thumbnails',
+  'cloud-thumbnails',
+  false,
+  524288,
+  array['image/webp', 'image/jpeg', 'image/png']
+)
+on conflict (id) do nothing;

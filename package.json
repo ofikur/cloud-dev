@@ -1,0 +1,16 @@
+{
+  "name": "cloud-ofikur-dev",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace=@ofikur-cloud/web run dev",
+    "dev:bridge": "npm --workspace=@ofikur-cloud/bridge run dev",
+    "build:web": "npm --workspace=@ofikur-cloud/web run build",
+    "typecheck": "npm --workspace=@ofikur-cloud/shared run typecheck && npm --workspace=@ofikur-cloud/bridge run typecheck && npm --workspace=@ofikur-cloud/web run typecheck",
+    "deploy:bridge": "npm --workspace=@ofikur-cloud/bridge run deploy"
+  }
+}

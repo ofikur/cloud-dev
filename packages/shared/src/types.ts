@@ -1,0 +1,121 @@
+export type UserRole = "admin" | "member";
+export type MediaKind = "photo" | "video" | "audio" | "document" | "other";
+export type TransferStatus = "pending" | "saved" | "expired" | "revoked";
+export type UploadSessionStatus = "pending" | "completed" | "aborted" | "expired";
+
+export interface CloudUser {
+  id: string;
+  email: string;
+  name: string | null;
+  avatar_url: string | null;
+  role: UserRole;
+  quota_bytes: number;
+  used_bytes: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface InviteRecord {
+  id: string;
+  code: string;
+  allowed_email: string | null;
+  note: string | null;
+  max_uses: number;
+  used_count: number;
+  expires_at: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface FolderItem {
+  id: string;
+  user_id: string;
+  parent_id: string | null;
+  name: string;
+  is_trashed: boolean;
+  trashed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CloudFileItem {
+  id: string;
+  user_id: string;
+  folder_id: string | null;
+  current_version_id: string | null;
+  name: string;
+  mime_type: string;
+  media_kind: MediaKind;
+  size_bytes: number;
+  thumbnail_path: string | null;
+  taken_at: string | null;
+  exif_meta: Record<string, unknown> | null;
+  is_starred: boolean;
+  is_trashed: boolean;
+  trashed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StorageChunkDescriptor {
+  chunkIndex: number;
+  channelIndex: number;
+  botIndex: number;
+  telegramFileId: string;
+  telegramMessageId: number;
+  ivBase64: string;
+  plainSize: number;
+}
+
+export interface BridgeUploadTokenPayload {
+  kind: "upload";
+  uploadId: string;
+  userId: string;
+  totalChunks: number;
+  chunkSize: number;
+  /** Base64url raw 32-byte Data Encryption Key used exclusively for this object. */
+  dekBase64: string;
+  exp: number;
+}
+
+export interface BridgeDownloadTokenPayload {
+  kind: "download";
+  filename: string;
+  mimeType: string;
+  originalSize: number;
+  chunkSize: number;
+  dekBase64: string;
+  inline: boolean;
+  chunks: StorageChunkDescriptor[];
+  exp: number;
+}
+
+export interface BridgeDeleteTokenPayload {
+  kind: "delete";
+  items: Array<{
+    channelIndex: number;
+    botIndex: number;
+    telegramMessageId: number;
+  }>;
+  exp: number;
+}
+
+export type BridgeTokenPayload =
+  | BridgeUploadTokenPayload
+  | BridgeDownloadTokenPayload
+  | BridgeDeleteTokenPayload;
+
+export interface ChunkAckPayload {
+  uploadId: string;
+  userId: string;
+  chunkIndex: number;
+  channelIndex: number;
+  botIndex: number;
+  telegramMessageId: number;
+  telegramFileId: string;
+  telegramFileUniqueId: string;
+  ivBase64: string;
+  plainSize: number;
+  encryptedSize: number;
+  exp: number;
+}
