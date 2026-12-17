@@ -8,6 +8,8 @@ import {
   FiCheck,
   FiDownload,
   FiEye,
+  FiEyeOff,
+  FiFlag,
   FiFolder,
   FiHash,
   FiMessageSquare,
@@ -34,6 +36,7 @@ import DriveFilePickerModal from "@/components/DriveFilePickerModal";
 import FileTypeBadge from "@/components/FileTypeBadge";
 import Modal from "@/components/Modal";
 import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
+import ReportContentModal, { ReportTarget } from "@/components/ReportContentModal";
 import { uploadFileViaWeb } from "@/lib/browserUpload";
 import { getCachedData, setCachedData } from "@/lib/clientCache";
 import { formatBytes, formatDateTime } from "@/lib/format";
@@ -74,6 +77,8 @@ function ChannelsContent() {
   } | null>(null);
   const [draggingOver, setDraggingOver] = useState(false);
   const [savedPostIds, setSavedPostIds] = useState<string[]>([]);
+  const [revealedPostIds, setRevealedPostIds] = useState<string[]>([]);
+  const [composerSensitive, setComposerSensitive] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(openCreateParam);
@@ -84,6 +89,7 @@ function ChannelsContent() {
   const [joiningCode, setJoiningCode] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   useEffect(() => {
     if (openCreateParam) {
@@ -217,6 +223,7 @@ function ChannelsContent() {
   const postToChannel = async (payload: {
     message?: string;
     fileId?: string;
+    isSensitive?: boolean;
   }) => {
     if (!activeChannel) return;
     setSending(true);
@@ -225,7 +232,10 @@ function ChannelsContent() {
       const res = await fetch(`/api/channels/${activeChannel.id}/posts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          isSensitive: payload.isSensitive ?? composerSensitive,
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json.post) {
@@ -233,6 +243,7 @@ function ChannelsContent() {
       }
       setPosts((prev) => [...prev, json.post]);
       setMessageText("");
+      setComposerSensitive(false);
       void loadChannels();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengirim.");
@@ -326,6 +337,28 @@ function ChannelsContent() {
     );
     if (res.ok) {
       setPosts((prev) => prev.filter((p) => p.id !== postId));
+    }
+  };
+
+  const handleTogglePostSensitive = async (
+    postId: string,
+    nextSensitive: boolean,
+  ) => {
+    if (!activeChannel) return;
+    const res = await fetch(
+      `/api/channels/${activeChannel.id}/posts/${postId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isSensitive: nextSensitive }),
+      },
+    );
+    if (res.ok) {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId ? { ...p, is_sensitive: nextSensitive } : p,
+        ),
+      );
     }
   };
 
@@ -698,29 +731,57 @@ function ChannelsContent() {
                                 } overflow-hidden rounded-xl border border-neutral-200/90 bg-white/90 dark:border-neutral-700/80 dark:bg-[#131314]`}
                               >
                                 {post.thumbnail_url && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setPreviewTarget({
-                                        id: post.id,
-                                        name: post.file_name || "file",
-                                        mime_type:
-                                          post.mime_type || "application/octet-stream",
-                                        media_kind: post.media_kind || "other",
-                                        size_bytes: Number(post.size_bytes ?? 0),
-                                        source: "channel",
-                                        channelId: activeChannel.id,
-                                      })
-                                    }
-                                    className="block w-full overflow-hidden bg-black/5"
-                                  >
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                      src={post.thumbnail_url}
-                                      alt={post.file_name}
-                                      className="max-h-64 w-full object-cover"
-                                    />
-                                  </button>
+                                  <div className="relative overflow-hidden bg-black/5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewTarget({
+                                          id: post.id,
+                                          name: post.file_name || "file",
+                                          mime_type:
+                                            post.mime_type || "application/octet-stream",
+                                          media_kind: post.media_kind || "other",
+                                          size_bytes: Number(post.size_bytes ?? 0),
+                                          source: "channel",
+                                          channelId: activeChannel.id,
+                                        })
+                                      }
+                                      className="block w-full overflow-hidden"
+                                    >
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={post.thumbnail_url}
+                                        alt={post.file_name}
+                                        className={`max-h-64 w-full object-cover transition duration-200 ${
+                                          post.is_sensitive &&
+                                          !revealedPostIds.includes(post.id)
+                                            ? "scale-105 blur-xl brightness-75"
+                                            : ""
+                                        }`}
+                                      />
+                                    </button>
+                                    {post.is_sensitive &&
+                                      !revealedPostIds.includes(post.id) && (
+                                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 p-3 text-center text-white backdrop-blur-sm">
+                                          <FiEyeOff size={22} />
+                                          <p className="text-xs font-semibold">
+                                            Konten bertanda sensitif
+                                          </p>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setRevealedPostIds((prev) => [
+                                                ...prev,
+                                                post.id,
+                                              ])
+                                            }
+                                            className="rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-neutral-900 hover:bg-white"
+                                          >
+                                            Tampilkan
+                                          </button>
+                                        </div>
+                                      )}
+                                  </div>
                                 )}
 
                                 <div className="flex flex-wrap items-center justify-between gap-3 p-3">
@@ -791,19 +852,61 @@ function ChannelsContent() {
                               </div>
                             )}
 
-                            {canDelete && (
-                              <div className="mt-1.5 flex justify-end">
+                            <div className="mt-1.5 flex flex-wrap items-center justify-end gap-2">
+                              {post.is_sensitive && (
+                                <span className="mr-auto rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                  Sensitif
+                                </span>
+                              )}
+                              {!isSelf && (
                                 <button
                                   type="button"
-                                  onClick={() => void handleDeletePost(post.id)}
-                                  aria-label="Hapus pesan"
-                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-neutral-500 hover:text-red-600 dark:hover:text-red-400"
+                                  onClick={() =>
+                                    setReportTarget({
+                                      targetType: "channel_post",
+                                      targetId: post.id,
+                                      channelId: activeChannel.id,
+                                      label:
+                                        post.file_name ||
+                                        post.message?.slice(0, 60) ||
+                                        "Pesan Channel",
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-amber-700 hover:underline dark:text-amber-400"
                                 >
-                                  <FiTrash2 size={11} />
-                                  <span>Hapus</span>
+                                  <FiFlag size={11} />
+                                  <span>Laporkan</span>
                                 </button>
-                              </div>
-                            )}
+                              )}
+                              {canDelete && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleTogglePostSensitive(
+                                        post.id,
+                                        !post.is_sensitive,
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-neutral-500 hover:text-amber-700 dark:hover:text-amber-400"
+                                  >
+                                    <FiEyeOff size={11} />
+                                    <span>
+                                      {post.is_sensitive ? "Lepas Sensitif" : "Tandai Sensitif"}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeletePost(post.id)}
+                                    aria-label="Hapus pesan"
+                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-neutral-500 hover:text-red-600 dark:hover:text-red-400"
+                                  >
+                                    <FiTrash2 size={11} />
+                                    <span>Hapus</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -973,6 +1076,21 @@ function ChannelsContent() {
                       <span className="hidden sm:inline">Dari Drive</span>
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => setComposerSensitive((v) => !v)}
+                      title="Tandai kiriman sebagai konten sensitif (blur spoiler)"
+                      aria-pressed={composerSensitive}
+                      className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                        composerSensitive
+                          ? "border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                          : "border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-[#28292c] dark:text-neutral-300 dark:hover:bg-neutral-700"
+                      }`}
+                    >
+                      <FiEyeOff size={15} />
+                      <span className="hidden md:inline">Sensitif</span>
+                    </button>
+
                     <input
                       type="text"
                       value={messageText}
@@ -1070,6 +1188,10 @@ function ChannelsContent() {
       <PreviewModal
         target={previewTarget}
         onClose={() => setPreviewTarget(null)}
+      />
+      <ReportContentModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
       />
     </AppShell>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { FiLock, FiMoon, FiSun } from "react-icons/fi";
@@ -50,10 +51,22 @@ function LoginContent() {
 
         <div className="mb-6 flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
           <FiLock size={14} className="shrink-0" />
-          <span>Akses khusus undangan. Masuk dengan akun yang terdaftar atau gunakan kode undangan.</span>
+          <span>Akses khusus undangan dan persetujuan admin. Pengguna baru dapat mengajukan request setelah masuk.</span>
         </div>
 
         <OAuthButtons callbackUrl={callbackUrl} verb="Masuk" />
+
+        <p className="mt-5 border-t border-neutral-200 pt-4 text-center text-[11px] leading-relaxed text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+          Dengan masuk, Anda menyetujui{" "}
+          <Link href="/terms" className="font-medium text-blue-700 hover:underline dark:text-blue-400">
+            Ketentuan Layanan
+          </Link>{" "}
+          dan{" "}
+          <Link href="/privacy" className="font-medium text-blue-700 hover:underline dark:text-blue-400">
+            Kebijakan Privasi
+          </Link>{" "}
+          CloudODev.
+        </p>
       </div>
     </main>
   );

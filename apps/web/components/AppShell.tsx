@@ -190,6 +190,53 @@ export default function AppShell({
     return null;
   }
 
+  const handleSignOut = () => {
+    resetSession();
+    void signOut({ callbackUrl: "/login" });
+  };
+
+  if (!user.is_active) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#f8fafd] px-4 py-10 text-neutral-900 dark:bg-[#131314] dark:text-neutral-100">
+        <div className="w-full max-w-md space-y-5 rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm dark:border-red-900/50 dark:bg-[#1b1b1d] sm:p-8">
+          <div className="flex justify-center">
+            <CloudODevLogo size="md" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-lg font-semibold text-red-700 dark:text-red-400">
+              Akun Anda Dibanned
+            </h1>
+            <p className="text-sm text-neutral-700 dark:text-neutral-300">
+              Akses akun <strong>{user.email}</strong> telah dibekukan oleh admin.
+            </p>
+            {user.ban_reason && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+                Alasan: {user.ban_reason}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full bg-neutral-900 px-4 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
+          >
+            <FiLogOut size={15} />
+            <span>Keluar dari Akun</span>
+          </button>
+          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+            <Link href="/terms" className="hover:underline">
+              Ketentuan Layanan
+            </Link>{" "}
+            ·{" "}
+            <Link href="/privacy" className="hover:underline">
+              Kebijakan Privasi
+            </Link>
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   const avatarSrc = user.avatar_url || identity?.avatarUrl || null;
 
   // Mobile bottom navigation holds only the 4 primary content tabs (zero duplication with side drawer)
@@ -277,11 +324,6 @@ export default function AppShell({
     } else {
       router.push("/drive?newFolder=1");
     }
-  };
-
-  const handleSignOut = () => {
-    resetSession();
-    void signOut({ callbackUrl: "/login" });
   };
 
   const hideMobileFab = pathname.startsWith("/channels");
@@ -458,6 +500,15 @@ export default function AppShell({
                 >
                   <FiLogOut size={16} />
                 </button>
+              </div>
+              <div className="mt-2 flex items-center justify-center gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+                <Link href="/privacy" className="hover:underline">
+                  Privasi
+                </Link>
+                <span>·</span>
+                <Link href="/terms" className="hover:underline">
+                  Ketentuan
+                </Link>
               </div>
             </div>
           </aside>
@@ -650,6 +701,15 @@ export default function AppShell({
               >
                 <FiLogOut size={15} />
               </button>
+            </div>
+            <div className="mt-1.5 flex items-center gap-2 px-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+              <Link href="/privacy" className="hover:underline">
+                Privasi
+              </Link>
+              <span>·</span>
+              <Link href="/terms" className="hover:underline">
+                Ketentuan
+              </Link>
             </div>
           </div>
         </aside>

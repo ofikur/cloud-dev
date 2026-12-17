@@ -12,6 +12,8 @@ create table if not exists public.cloud_users (
   quota_bytes bigint not null default 21474836480, -- 20 GiB default
   used_bytes bigint not null default 0 check (used_bytes >= 0),
   is_active boolean not null default true,
+  ban_reason text,
+  banned_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -375,6 +377,7 @@ create table if not exists public.cloud_channel_posts (
   media_kind text check (media_kind is null or media_kind in ('photo', 'video', 'audio', 'document', 'other')),
   size_bytes bigint check (size_bytes is null or size_bytes >= 0),
   thumbnail_path text,
+  is_sensitive boolean not null default false,
   created_at timestamptz not null default now(),
   constraint chk_cloud_channel_posts_content
     check ((message is not null and length(btrim(message)) > 0) or storage_object_id is not null)
@@ -417,7 +420,57 @@ $$;
 revoke execute on function public.cloud_try_claim_channel_invite(uuid) from public, anon, authenticated;
 grant execute on function public.cloud_try_claim_channel_invite(uuid) to service_role;
 
--- 13. Lock down direct anon/client PostgREST access (backend uses SUPABASE_SERVICE_ROLE_KEY)
+-- 13. Access Requests & Sensitive Content Moderation Reports
+create table if not exists public.cloud_access_requests (
+  id uuid primary key default gen_random_uuid(),
+  email text not null unique,
+  name text,
+  avatar_url text,
+  reason text,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  admin_note text,
+  reviewed_by uuid references public.cloud_users(id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_access_requests_status
+  on public.cloud_access_requests (status, created_at desc);
+
+create index if not exists idx_cloud_access_requests_reviewed_by
+  on public.cloud_access_requests (reviewed_by);
+
+create table if not exists public.cloud_content_reports (
+  id uuid primary key default gen_random_uuid(),
+  reporter_id uuid references public.cloud_users(id) on delete set null,
+  reporter_email text,
+  target_type text not null check (target_type in ('channel_post', 'transfer', 'share_link')),
+  target_id uuid not null,
+  reported_user_id uuid references public.cloud_users(id) on delete set null,
+  category text not null check (category in ('nsfw', 'violence', 'malware', 'privacy', 'copyright', 'other')),
+  details text,
+  file_name text,
+  status text not null default 'open' check (status in ('open', 'action_taken', 'dismissed')),
+  action_note text,
+  resolved_by uuid references public.cloud_users(id) on delete set null,
+  resolved_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_cloud_content_reports_status
+  on public.cloud_content_reports (status, created_at desc);
+
+create index if not exists idx_cloud_content_reports_reporter_id
+  on public.cloud_content_reports (reporter_id);
+
+create index if not exists idx_cloud_content_reports_reported_user_id
+  on public.cloud_content_reports (reported_user_id);
+
+create index if not exists idx_cloud_content_reports_resolved_by
+  on public.cloud_content_reports (resolved_by);
+
+-- 14. Lock down direct anon/client PostgREST access (backend uses SUPABASE_SERVICE_ROLE_KEY)
 alter table public.cloud_users enable row level security;
 alter table public.cloud_invites enable row level security;
 alter table public.cloud_folders enable row level security;
@@ -433,6 +486,8 @@ alter table public.cloud_channels enable row level security;
 alter table public.cloud_channel_members enable row level security;
 alter table public.cloud_channel_invites enable row level security;
 alter table public.cloud_channel_posts enable row level security;
+alter table public.cloud_access_requests enable row level security;
+alter table public.cloud_content_reports enable row level security;
 
 revoke all on table
   public.cloud_users,
@@ -449,10 +504,12 @@ revoke all on table
   public.cloud_channels,
   public.cloud_channel_members,
   public.cloud_channel_invites,
-  public.cloud_channel_posts
+  public.cloud_channel_posts,
+  public.cloud_access_requests,
+  public.cloud_content_reports
 from anon, authenticated;
 
--- 14. Private Storage Bucket for compressed WebP thumbnails
+-- 15. Private Storage Bucket for compressed WebP thumbnails
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'cloud-thumbnails',

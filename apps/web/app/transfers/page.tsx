@@ -7,12 +7,14 @@ import {
   FiDownload,
   FiEye,
   FiFile,
+  FiFlag,
   FiSend,
   FiTrash2,
 } from "react-icons/fi";
 
 import AppShell from "@/components/AppShell";
 import PreviewModal, { PreviewTarget } from "@/components/PreviewModal";
+import ReportContentModal, { ReportTarget } from "@/components/ReportContentModal";
 import SendTransferModal from "@/components/SendTransferModal";
 import { uploadFileViaWeb } from "@/lib/browserUpload";
 import { getCachedData, setCachedData } from "@/lib/clientCache";
@@ -53,6 +55,7 @@ export default function TransfersPage() {
   const [sendTarget, setSendTarget] = useState<{ id: string; name: string } | null>(
     null,
   );
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   const loadTransfers = useCallback(async () => {
     const key = `transfers:${box}`;
@@ -358,19 +361,38 @@ export default function TransfersPage() {
                     )}
 
                     {!isInactive && (
-                      <button
-                        type="button"
-                        disabled={busyId === item.id}
-                        onClick={() => void handleDismissOrRevoke(item.id)}
-                        aria-label={
-                          box === "sent"
-                            ? `Cabut kiriman ${item.file_name}`
-                            : `Hapus kiriman ${item.file_name}`
-                        }
-                        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-neutral-300 text-red-700 hover:bg-red-50 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:text-red-400 dark:hover:bg-red-950/40"
-                      >
-                        <FiTrash2 size={15} />
-                      </button>
+                      <>
+                        {box === "inbox" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReportTarget({
+                                targetType: "transfer",
+                                targetId: item.id,
+                                label: item.file_name,
+                              })
+                            }
+                            aria-label={`Laporkan ${item.file_name}`}
+                            title="Laporkan konten sensitif"
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-neutral-300 text-amber-700 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:text-amber-400 dark:hover:bg-amber-950/40"
+                          >
+                            <FiFlag size={15} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => void handleDismissOrRevoke(item.id)}
+                          aria-label={
+                            box === "sent"
+                              ? `Cabut kiriman ${item.file_name}`
+                              : `Hapus kiriman ${item.file_name}`
+                          }
+                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-neutral-300 text-red-700 hover:bg-red-50 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          <FiTrash2 size={15} />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -391,6 +413,10 @@ export default function TransfersPage() {
           setBox("sent");
           void loadTransfers();
         }}
+      />
+      <ReportContentModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
       />
     </AppShell>
   );

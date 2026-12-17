@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { FiDownload, FiEye, FiFile, FiLock, FiMoon, FiSun } from "react-icons/fi";
+import { FiDownload, FiEye, FiFile, FiFlag, FiLock, FiMoon, FiSun } from "react-icons/fi";
 import { isUnsafeInlineFile } from "@ofikur-cloud/shared";
 
 import CloudODevLogo from "@/components/CloudODevLogo";
 import { useThemeMode } from "@/components/Providers";
+import ReportContentModal, { ReportTarget } from "@/components/ReportContentModal";
 import { formatBytes, formatDateTime } from "@/lib/format";
 
 interface PublicShareMeta {
@@ -33,6 +35,7 @@ export default function PublicSharePage({
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   const loadMeta = useCallback(async () => {
     setLoading(true);
@@ -238,9 +241,40 @@ export default function PublicSharePage({
                 )}
               </div>
             )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-3 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+              <div className="flex items-center gap-2">
+                <Link href="/privacy" className="hover:underline">
+                  Kebijakan Privasi
+                </Link>
+                <span>·</span>
+                <Link href="/terms" className="hover:underline">
+                  Ketentuan Layanan
+                </Link>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setReportTarget({
+                    targetType: "share_link",
+                    shareSlug: share.slug,
+                    label: share.fileName,
+                  })
+                }
+                className="inline-flex items-center gap-1 font-medium text-red-700 hover:underline dark:text-red-400"
+              >
+                <FiFlag size={12} />
+                <span>Laporkan Konten Sensitif</span>
+              </button>
+            </div>
           </div>
         )}
       </div>
+
+      <ReportContentModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+      />
     </main>
   );
 }

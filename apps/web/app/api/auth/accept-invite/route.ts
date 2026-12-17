@@ -19,6 +19,16 @@ export async function POST(req: Request) {
 
   const existing = await resolveCloudUserByEmail(identity);
   if (existing) {
+    if (!existing.is_active) {
+      return NextResponse.json(
+        {
+          message:
+            existing.ban_reason ||
+            "Akun ini sedang dalam status ban oleh admin.",
+        },
+        { status: 403 },
+      );
+    }
     return NextResponse.json({ user: existing, alreadyActive: true });
   }
 
@@ -112,6 +122,15 @@ export async function POST(req: Request) {
   await claimPendingEmailChannelInvites(createdUser.id, createdUser.email).catch(
     () => 0,
   );
+
+  await supabase
+    .from("cloud_access_requests")
+    .update({
+      status: "approved",
+      reviewed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("email", createdUser.email);
 
   return NextResponse.json({ user: createdUser }, { status: 201 });
 }

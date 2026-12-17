@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect } from "react";
 import { create } from "zustand";
-import { CloudUser } from "@ofikur-cloud/shared";
+import { AccessRequestItem, CloudUser } from "@ofikur-cloud/shared";
 
 interface MeResponse {
   authenticated: boolean;
@@ -14,6 +14,7 @@ interface MeResponse {
   };
   user: CloudUser | null;
   pendingTransfers?: number;
+  accessRequest?: AccessRequestItem | null;
 }
 
 interface CloudSessionStore {
@@ -103,6 +104,7 @@ export function useCloudSession() {
     identity: data?.identity ?? null,
     user: data?.user ?? null,
     pendingTransfers: data?.pendingTransfers ?? 0,
+    accessRequest: data?.accessRequest ?? null,
     refresh,
   };
 }

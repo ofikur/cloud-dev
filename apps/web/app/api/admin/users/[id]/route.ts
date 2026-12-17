@@ -33,6 +33,16 @@ export async function PATCH(
   }
   if (typeof body.isActive === "boolean") {
     updates.is_active = body.isActive;
+    if (body.isActive === false) {
+      updates.ban_reason =
+        (typeof (body as { banReason?: string }).banReason === "string"
+          ? (body as { banReason?: string }).banReason?.trim()
+          : null) || "Akun dibanned oleh admin.";
+      updates.banned_at = new Date().toISOString();
+    } else {
+      updates.ban_reason = null;
+      updates.banned_at = null;
+    }
   }
 
   const supabase = getSupabaseAdmin();

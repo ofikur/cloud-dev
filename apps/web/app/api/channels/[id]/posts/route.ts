@@ -97,10 +97,12 @@ export async function POST(
   const body = (await req.json().catch(() => ({}))) as {
     message?: string | null;
     fileId?: string | null;
+    isSensitive?: boolean;
   };
 
   const message = body.message?.trim() || null;
   const fileId = body.fileId?.trim() || null;
+  const isSensitive = Boolean(body.isSensitive);
 
   if (!message && !fileId) {
     return NextResponse.json(
@@ -187,6 +189,7 @@ export async function POST(
       channel_id: check.channel.id,
       sender_id: auth.user.id,
       message,
+      is_sensitive: isSensitive,
       ...fileFields,
     })
     .select(

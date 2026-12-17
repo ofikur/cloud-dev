@@ -3,6 +3,15 @@ export type MediaKind = "photo" | "video" | "audio" | "document" | "other";
 export type TransferStatus = "pending" | "saved" | "expired" | "revoked";
 export type UploadSessionStatus = "pending" | "completed" | "aborted" | "expired";
 export type ChannelMemberRole = "owner" | "admin" | "member";
+export type AccessRequestStatus = "pending" | "approved" | "rejected";
+export type ReportCategory =
+  | "nsfw"
+  | "violence"
+  | "malware"
+  | "privacy"
+  | "copyright"
+  | "other";
+export type ReportStatus = "open" | "action_taken" | "dismissed";
 
 export interface CloudUser {
   id: string;
@@ -13,6 +22,8 @@ export interface CloudUser {
   quota_bytes: number;
   used_bytes: number;
   is_active: boolean;
+  ban_reason?: string | null;
+  banned_at?: string | null;
   created_at: string;
 }
 
@@ -179,6 +190,40 @@ export interface CloudChannelPostItem {
   size_bytes: number | null;
   thumbnail_path: string | null;
   thumbnail_url?: string | null;
+  is_sensitive?: boolean;
   created_at: string;
   sender: ChannelUserSummary | null;
+}
+
+export interface AccessRequestItem {
+  id: string;
+  email: string;
+  name: string | null;
+  avatar_url: string | null;
+  reason: string | null;
+  status: AccessRequestStatus;
+  admin_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContentReportItem {
+  id: string;
+  reporter_id: string | null;
+  reporter_email: string | null;
+  target_type: "channel_post" | "transfer" | "share_link";
+  target_id: string;
+  reported_user_id: string | null;
+  category: ReportCategory;
+  details: string | null;
+  file_name: string | null;
+  status: ReportStatus;
+  action_note: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  reporter?: ChannelUserSummary | null;
+  reported_user?: ChannelUserSummary | null;
 }

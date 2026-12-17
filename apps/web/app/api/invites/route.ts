@@ -19,7 +19,7 @@ export async function GET() {
         .order("created_at", { ascending: false }),
       supabase
         .from("cloud_users")
-        .select("id, email, name, avatar_url, role, quota_bytes, used_bytes, is_active, created_at")
+        .select("id, email, name, avatar_url, role, quota_bytes, used_bytes, is_active, ban_reason, banned_at, created_at")
         .order("created_at", { ascending: false }),
     ]);
 
