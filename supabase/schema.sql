@@ -2,8 +2,6 @@
 -- All tables use the `cloud_` prefix so this schema can run safely in a standalone
 -- Supabase project OR share an existing Supabase database without table collisions.
 
-create extension if not exists pgcrypto;
-
 -- 1. Users (invite-only members + owner admin)
 create table if not exists public.cloud_users (
   id uuid primary key default gen_random_uuid(),
@@ -219,9 +217,18 @@ create table if not exists public.cloud_share_links (
   created_at timestamptz not null default now()
 );
 
-create index if not exists idx_cloud_share_links_slug on public.cloud_share_links (slug);
+create index if not exists idx_cloud_share_links_file_id on public.cloud_share_links (file_id);
+create index if not exists idx_cloud_share_links_created_by on public.cloud_share_links (created_by);
+create index if not exists idx_cloud_files_folder_id on public.cloud_files (folder_id);
+create index if not exists idx_cloud_files_current_version_id on public.cloud_files (current_version_id);
+create index if not exists idx_cloud_folders_parent_id on public.cloud_folders (parent_id);
+create index if not exists idx_cloud_upload_sessions_folder_id on public.cloud_upload_sessions (folder_id);
+create index if not exists idx_cloud_upload_sessions_target_file_id on public.cloud_upload_sessions (target_file_id);
+create index if not exists idx_cloud_user_transfers_saved_file_id on public.cloud_user_transfers (saved_file_id);
+create index if not exists idx_cloud_user_transfers_source_file_id on public.cloud_user_transfers (source_file_id);
+create index if not exists idx_cloud_user_transfers_storage_object_id on public.cloud_user_transfers (storage_object_id);
 
--- 11. Atomic helper RPCs (called via service role)
+-- 11. Atomic helper RPCs (called via service role only)
 create or replace function public.cloud_adjust_used_bytes(
   target_user_id uuid,
   delta bigint
@@ -229,6 +236,7 @@ create or replace function public.cloud_adjust_used_bytes(
 returns bigint
 language plpgsql
 security definer
+set search_path = ''
 as $$
 declare
   new_used bigint;
@@ -250,6 +258,7 @@ create or replace function public.cloud_adjust_storage_ref(
 returns int
 language plpgsql
 security definer
+set search_path = ''
 as $$
 declare
   new_ref int;
@@ -269,6 +278,7 @@ create or replace function public.cloud_try_consume_share_download(
 returns boolean
 language plpgsql
 security definer
+set search_path = ''
 as $$
 declare
   updated_id uuid;
@@ -285,6 +295,20 @@ begin
 end;
 $$;
 
+revoke execute on function public.cloud_adjust_used_bytes(uuid, bigint) from public, anon, authenticated;
+grant execute on function public.cloud_adjust_used_bytes(uuid, bigint) to service_role;
+
+revoke execute on function public.cloud_adjust_storage_ref(uuid, int) from public, anon, authenticated;
+grant execute on function public.cloud_adjust_storage_ref(uuid, int) to service_role;
+
+revoke execute on function public.cloud_try_consume_share_download(uuid) from public, anon, authenticated;
+grant execute on function public.cloud_try_consume_share_download(uuid) to service_role;
+
+-- Additional foreign-key & query indexes
+create index if not exists idx_cloud_invites_created_by on public.cloud_invites (created_by);
+create index if not exists idx_cloud_file_versions_storage_obj on public.cloud_file_versions (storage_object_id);
+create index if not exists idx_cloud_upload_sessions_user_status on public.cloud_upload_sessions (user_id, status, expires_at);
+
 -- 12. Lock down direct anon/client PostgREST access (backend uses SUPABASE_SERVICE_ROLE_KEY)
 alter table public.cloud_users enable row level security;
 alter table public.cloud_invites enable row level security;
@@ -297,6 +321,20 @@ alter table public.cloud_upload_sessions enable row level security;
 alter table public.cloud_upload_chunks enable row level security;
 alter table public.cloud_user_transfers enable row level security;
 alter table public.cloud_share_links enable row level security;
+
+revoke all on table
+  public.cloud_users,
+  public.cloud_invites,
+  public.cloud_folders,
+  public.cloud_storage_objects,
+  public.cloud_storage_chunks,
+  public.cloud_files,
+  public.cloud_file_versions,
+  public.cloud_upload_sessions,
+  public.cloud_upload_chunks,
+  public.cloud_user_transfers,
+  public.cloud_share_links
+from anon, authenticated;
 
 -- 13. Private Storage Bucket for compressed WebP thumbnails
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
